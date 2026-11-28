@@ -1,0 +1,69 @@
+version: "0.1"
+description: "智能手机制造受控指标语义定义（强制注入口径约束，禁止 Agent 直接拼接裸表 SQL）"
+
+metrics:
+  - name: first_pass_yield
+    display_name: "一次良率 (FPY)"
+    unit: "ratio"
+    description: "正式量产工单首检一次通过率，严格剔除 EVT/DVT 工程试产单与 REWORK 返工单。"
+    source_table: "gold.fact_production_daily"
+    sql_expression: "ROUND((SUM(first_pass_qty)::numeric / NULLIF(SUM(input_qty), 0)), 4)"
+    mandatory_filters:
+      - "order_type = 'MP'"
+      - "is_rework = FALSE"
+    allowed_dimensions:
+      - prod_date
+      - line_id
+      - machine_id
+      - product_part_id
+      - work_order_id
+      - shift
+    pitfall_note: "严禁把 EVT/DVT 工程验证批和返工单计入 FPY，否则会导致良率严重失真。"
+
+  - name: oee
+    display_name: "设备综合效率 (OEE)"
+    unit: "ratio"
+    description: "设备可用率 × 性能稼动率 × 良品率。计算计划运行时间时必须剔除计划保养（PLANNED_PM）与计划换线（PLANNED_CHANGEOVER）。"
+    source_table: "gold.fact_equipment_oee_daily"
+    sql_expression: "ROUND((SUM(effective_good_minutes)::numeric / NULLIF(SUM(scheduled_production_minutes), 0)), 4)"
+    mandatory_filters:
+      - "exclude_planned_downtime = TRUE"
+      - "scheduled_production_minutes > 0"
+    allowed_dimensions:
+      - prod_date
+      - line_id
+      - machine_id
+      - machine_type
+      - shift
+    pitfall_note: "计划保养和换线时间属于非生产负荷时间，不能作为分母拉低 OEE。"
+
+  - name: mtbf
+    display_name: "平均无故障工作时间 (MTBF)"
+    unit: "hours"
+    description: "设备在统计周期内的有效运行小时数除以非计划故障停机次数（仅统计 UNPLANNED_FAULT）。"
+    source_table: "gold.fact_equipment_downtime_daily"
+    sql_expression: "ROUND((SUM(operating_hours)::numeric / NULLIF(SUM(unplanned_fault_count), 0)), 2)"
+    mandatory_filters:
+      - "downtime_category = 'UNPLANNED_FAULT'"
+    allowed_dimensions:
+      - prod_date
+      - line_id
+      - machine_id
+      - machine_type
+    pitfall_note: "不可将计划保养（PLANNED_PM）或物料等待计入故障次数。"
+
+  - name: unplanned_downtime_hours
+    display_name: "非计划停机损失工时"
+    unit: "hours"
+    description: "因设备异常报警或突发故障导致的非计划停机总时长（小时），剔除计划性保养与换线。"
+    source_table: "gold.fact_equipment_downtime_daily"
+    sql_expression: "ROUND(SUM(downtime_minutes)::numeric / 60.0, 2)"
+    mandatory_filters:
+      - "downtime_category = 'UNPLANNED_FAULT'"
+    allowed_dimensions:
+      - prod_date
+      - line_id
+      - machine_id
+      - machine_type
+      - alarm_code
+    pitfall_note: "统计停机损失时必须过滤掉 PLANNED_PM 与 PLANNED_CHANGEOVER。"

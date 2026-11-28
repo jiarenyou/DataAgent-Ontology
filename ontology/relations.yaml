@@ -1,0 +1,134 @@
+version: "0.1"
+description: "智能手机制造本体边关系与受限跳数图遍历契约（强制 2-3 跳以内）"
+
+max_traversal_hops: 3
+
+relations:
+  - name: HAS_MACHINE
+    from_object: ProductionLine
+    to_object: Machine
+    description: "产线包含哪些关键工艺设备"
+    properties:
+      - name: station_seq
+        type: integer
+        description: "工位工艺顺序号"
+
+  - name: PRODUCES_PART
+    from_object: Machine
+    to_object: Part
+    description: "设备负责加工、贴装或组装的目标组件/整机"
+    properties:
+      - name: process_step
+        type: string
+        description: "工艺工序名称"
+
+  - name: EMITS_ALARM
+    from_object: Machine
+    to_object: AlarmCode
+    description: "设备在历史或近期运行中触发过该报警码"
+    properties:
+      - name: occurrence_count
+        type: integer
+        description: "统计周期内报警发生次数"
+      - name: last_occurred_at
+        type: datetime
+        description: "最近一次触发时间"
+
+  - name: INDICATES
+    from_object: AlarmCode
+    to_object: FailureMode
+    description: "设备报警指向的典型工艺或设备故障模式"
+    properties:
+      - name: confidence
+        type: float
+        description: "关联置信度 (0.0 - 1.0)"
+      - name: evidence_source
+        type: string
+        description: "证据来源：structured_history 或 sop_doc"
+
+  - name: BOM_CHILD
+    from_object: Part
+    to_object: Part
+    description: "多层 BOM 父子构成关系（Parent Part -> Child Part）"
+    properties:
+      - name: qty_per_parent
+        type: integer
+        description: "单个父件所需该子件的用量"
+      - name: bom_level
+        type: integer
+        description: "BOM 层级（1=整机到模组，2=模组到元器件）"
+
+  - name: SUBSTITUTE_FOR
+    from_object: Part
+    to_object: Part
+    description: "经工程变更批准的二供替代料关系（Alternative Part -> Primary Part）"
+    properties:
+      - name: ecn_no
+        type: string
+        description: "工程变更单号"
+      - name: qualification_status
+        type: string
+        description: "认证状态：APPROVED / TRIAL"
+      - name: priority
+        type: integer
+        description: "替代优先级（数字越小越优先）"
+
+  - name: IS_LOT_OF
+    from_object: MaterialLot
+    to_object: Part
+    description: "来料批次归属于哪个黄金标准料号"
+    properties: []
+
+  - name: CONSUMED_ON
+    from_object: MaterialLot
+    to_object: Machine
+    description: "来料批次在某台设备的指定班次上料使用"
+    properties:
+      - name: shift
+        type: string
+        description: "上料班次（DAY / NIGHT）"
+      - name: start_time
+        type: datetime
+        description: "上料开始时间"
+      - name: end_time
+        type: datetime
+        description: "上料结束时间"
+      - name: qty_loaded
+        type: integer
+        description: "上料数量"
+
+  - name: CONSUMED_LOT
+    from_object: WorkOrder
+    to_object: MaterialLot
+    description: "生产工单实际消耗了哪些来料批次（支持正向波及与反向溯源）"
+    properties:
+      - name: qty_used
+        type: integer
+        description: "该工单消耗该批次的物料数量"
+      - name: usage_date
+        type: date
+        description: "投料日期"
+
+  - name: FOR_PRODUCT
+    from_object: WorkOrder
+    to_object: Part
+    description: "生产工单对应的目标产出物料（成品整机或半成品 PCBA）"
+    properties: []
+
+  - name: EXECUTED_ON
+    from_object: WorkOrder
+    to_object: ProductionLine
+    description: "生产工单所在的执行产线"
+    properties: []
+
+  - name: SUSPECTED_CAUSE_OF
+    from_object: MaterialLot
+    to_object: FailureMode
+    description: "经良率异常聚类或质量调查关联的疑似异常来料批次"
+    properties:
+      - name: defect_rate_delta
+        type: float
+        description: "相对正常批次的不良率跃升幅度"
+      - name: status
+        type: string
+        description: "调查状态：SUSPECTED / CONFIRMED / CLEARED"

@@ -1,0 +1,40 @@
+[project]
+name = "dataagent-ontology"
+version = "0.1.0"
+description = "Smartphone manufacturing Data + Ontology Agent: root-cause analysis, multi-level BOM impact, lot traceability, and governed metrics."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "neo4j>=5.25.0",
+    "openai>=1.55.0",
+    "psycopg[binary]>=3.2.0",
+    "pydantic>=2.9.0",
+    "pydantic-settings>=2.6.0",
+    "pyyaml>=6.0.2",
+    "rich>=13.9.0",
+    "sqlglot>=25.20.0",
+    "typer>=0.12.5",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "ruff>=0.7.0",
+]
+
+[project.scripts]
+dao = "dataagent_ontology.cli_entry:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/dataagent_ontology"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]

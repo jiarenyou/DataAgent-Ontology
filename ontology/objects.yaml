@@ -1,0 +1,197 @@
+version: "0.1"
+domain: "smartphone_manufacturing"
+description: "智能手机制造核心业务本体对象定义（SMT 主板贴片 + FATP 整机组装）"
+
+objects:
+  - name: ProductionLine
+    display_name: "产线"
+    primary_key: line_id
+    gold_table: "gold.dim_production_line"
+    neo4j_label: "ProductionLine"
+    description: "智能手机制造车间内的标准生产拉线，区分 SMT 贴片段与 FATP 整机组装测试段。"
+    properties:
+      - name: line_id
+        type: string
+        description: "产线唯一编码，例如 SMT-L01、FATP-L01"
+      - name: line_name
+        type: string
+        description: "产线名称"
+      - name: workshop
+        type: string
+        enum: ["SMT", "FATP"]
+        description: "所属工段：SMT（表面贴装）或 FATP（整机组装与测试）"
+      - name: status
+        type: string
+        enum: ["RUNNING", "IDLE", "MAINTENANCE"]
+        description: "产线当前状态"
+
+  - name: Machine
+    display_name: "关键设备"
+    primary_key: machine_id
+    gold_table: "gold.dim_machine"
+    neo4j_label: "Machine"
+    description: "产线上的核心工艺设备，负责印刷、贴片、焊接、检测或整机组装。"
+    properties:
+      - name: machine_id
+        type: string
+        description: "设备唯一编码，例如 SMT-L01-RF01"
+      - name: machine_name
+        type: string
+        description: "设备名称"
+      - name: machine_type
+        type: string
+        enum: ["SPI", "MOUNTER", "REFLOW", "AOI", "DISPENSER", "FCT"]
+        description: "设备类型：锡膏印刷/贴片机/回流焊/光学检测/点胶贴合/整机功能测试"
+      - name: line_id
+        type: string
+        description: "所属产线编码"
+      - name: vendor
+        type: string
+        description: "设备厂商"
+      - name: status
+        type: string
+        enum: ["ACTIVE", "ALARM", "MAINTENANCE"]
+        description: "设备当前运行状态"
+
+  - name: AlarmCode
+    display_name: "设备报警码"
+    primary_key: alarm_code
+    gold_table: "gold.dim_alarm_code"
+    neo4j_label: "AlarmCode"
+    description: "SCADA/PLC 上报的标准设备报警代码。"
+    properties:
+      - name: alarm_code
+        type: string
+        description: "报警码唯一编码，例如 ALM-TEMP-05"
+      - name: alarm_name
+        type: string
+        description: "报警简称"
+      - name: severity
+        type: string
+        enum: ["CRITICAL", "WARNING"]
+        description: "严重等级"
+      - name: machine_type
+        type: string
+        description: "适用的设备类型"
+      - name: description
+        type: string
+        description: "报警触发机理说明"
+
+  - name: FailureMode
+    display_name: "故障模式"
+    primary_key: failure_mode_id
+    gold_table: "gold.dim_failure_mode"
+    neo4j_label: "FailureMode"
+    description: "工艺或物料层面的标准失效模式，作为结构化台账与非结构化维修 SOP 的锚点。"
+    properties:
+      - name: failure_mode_id
+        type: string
+        description: "故障模式编码，例如 FM-BGA-COLD-SOLDER"
+      - name: failure_name
+        type: string
+        description: "故障模式名称，例如 BGA 虚焊"
+      - name: category
+        type: string
+        enum: ["SOLDERING", "PLACEMENT", "MATERIAL", "THERMAL", "MECHANICAL"]
+        description: "故障大类"
+      - name: typical_root_cause
+        type: string
+        description: "典型根因摘要"
+      - name: recommended_check
+        type: string
+        description: "标准排查建议"
+
+  - name: Part
+    display_name: "物料与组件"
+    primary_key: part_id
+    gold_table: "gold.dim_part_master"
+    neo4j_label: "Part"
+    description: "主数据消歧后的黄金标准物料（涵盖整机成品、模组/PCBA、关键芯片与元器件 3 级 BOM）。"
+    properties:
+      - name: part_id
+        type: string
+        description: "黄金标准料号，例如 MAT-IC-PM8550、PCBA-NOVAX-PRO"
+      - name: part_name
+        type: string
+        description: "物料名称"
+      - name: part_level
+        type: string
+        enum: ["FINISHED_GOOD", "ASSEMBLY", "COMPONENT"]
+        description: "BOM 层级：整机成品 / 组件模组 / 底层元器件"
+      - name: category
+        type: string
+        description: "物料品类（如 PHONE、PCBA、DISPLAY、CAMERA、PMIC、SOC、FPC）"
+      - name: legacy_codes
+        type: list[string]
+        description: "已消歧对齐的老 MES / 车间历史编码别名列表"
+      - name: is_critical
+        type: boolean
+        description: "是否为关键长周期/高风险物料"
+
+  - name: MaterialLot
+    display_name: "来料与物料批次"
+    primary_key: lot_id
+    gold_table: "gold.dim_material_lot"
+    neo4j_label: "MaterialLot"
+    description: "供应链来料或车间流转批次，用于正向波及范围评估与反向良率根因追溯。"
+    properties:
+      - name: lot_id
+        type: string
+        description: "批次唯一编号，例如 LOT-PM8550-2611B"
+      - name: part_id
+        type: string
+        description: "对应的黄金标准料号"
+      - name: supplier_id
+        type: string
+        description: "供应商编码"
+      - name: supplier_name
+        type: string
+        description: "供应商名称"
+      - name: received_date
+        type: date
+        description: "来料入库日期"
+      - name: iqc_status
+        type: string
+        enum: ["PASS", "CONDITIONAL", "HOLD", "QUARANTINE"]
+        description: "IQC 来料检验与当前管控状态"
+      - name: qty_received
+        type: integer
+        description: "批次入库数量"
+
+  - name: WorkOrder
+    display_name: "生产工单"
+    primary_key: work_order_id
+    gold_table: "gold.dim_work_order"
+    neo4j_label: "WorkOrder"
+    description: "MES 排产工单，显式区分量产（MP）、工程试产（EVT/DVT）与返工（REWORK）。"
+    properties:
+      - name: work_order_id
+        type: string
+        description: "工单编号，例如 WO-202611-001"
+      - name: product_part_id
+        type: string
+        description: "工单目标产出的成品或半成品料号"
+      - name: order_type
+        type: string
+        enum: ["MP", "EVT", "DVT", "REWORK"]
+        description: "工单类型：仅 MP（量产）计入正式经营良率与交付影响"
+      - name: planned_qty
+        type: integer
+        description: "计划产出数量"
+      - name: completed_qty
+        type: integer
+        description: "已完工数量"
+      - name: status
+        type: string
+        enum: ["PLANNED", "IN_PROGRESS", "HOLD", "COMPLETED"]
+        description: "工单当前状态"
+      - name: line_id
+        type: string
+        description: "执行产线"
+      - name: due_date
+        type: date
+        description: "承诺交付日期"
+      - name: customer_priority
+        type: string
+        enum: ["P0", "P1", "P2"]
+        description: "交付优先级"

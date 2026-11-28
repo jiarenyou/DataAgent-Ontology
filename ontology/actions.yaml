@@ -1,0 +1,44 @@
+version: "0.1"
+description: "受控动力学动作契约（Phase 3 启用写回与人工确认闭环，Phase 1 仅保留契约定义）"
+
+actions:
+  - name: create_maintenance_ticket
+    display_name: "生成标准设备维修派工单"
+    phase: "v0.3"
+    target_object: Machine
+    requires_human_confirmation: true
+    description: "基于设备报警与根因诊断结果，生成结构化维修派工单草案，经工程师确认后写入业务库。"
+    parameters:
+      - name: machine_id
+        type: string
+        required: true
+      - name: alarm_code
+        type: string
+        required: true
+      - name: suspected_failure_mode_id
+        type: string
+        required: true
+      - name: priority
+        type: string
+        required: true
+        enum: ["P0", "P1", "P2"]
+      - name: suggested_steps
+        type: list[string]
+        required: true
+
+  - name: quarantine_material_lot
+    display_name: "冻结/隔离疑似异常来料批次"
+    phase: "v0.3"
+    target_object: MaterialLot
+    requires_human_confirmation: true
+    description: "将疑似导致良率暴跌或不良聚集的来料批次标记为 QUARANTINE，并列出需拦截的在制工单。"
+    parameters:
+      - name: lot_id
+        type: string
+        required: true
+      - name: reason
+        type: string
+        required: true
+      - name: impacted_work_order_ids
+        type: list[string]
+        required: true
