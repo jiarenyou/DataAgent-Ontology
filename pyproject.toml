@@ -1,11 +1,12 @@
 [project]
 name = "dataagent-ontology"
-version = "1.1.0"
-description = "Smartphone manufacturing Data + Ontology Agent: root-cause analysis, multi-level BOM impact, lot traceability, Multi-Modal Hybrid GraphRAG, Equipment Specs, Kinetic Actions, MCP Server, and Workbench."
+version = "1.2.0"
+description = "Smartphone manufacturing Data + Ontology Agent: Medallion PG, Neo4j, Multi-Modal Hybrid GraphRAG, Redpanda/Flink Real-Time Streaming, Kinetic Actions, MCP Server, and Workbench."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115.0",
+    "kafka-python-ng>=2.2.3",
     "mcp>=1.2.0",
     "neo4j>=5.25.0",
     "openai>=1.55.0",

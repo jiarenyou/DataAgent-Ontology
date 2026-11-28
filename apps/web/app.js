@@ -221,6 +221,65 @@ async function loadEvals() {
     </table>`;
 }
 
+async function loadStream() {
+  const res = await fetch("/api/stream/status");
+  const data = await res.json();
+  $("#stream-meta").textContent = `Broker: ${data.kafka_bootstrap} | Topics: ${data.telemetry_topic} → ${data.alerts_topic}`;
+  const alerts = data.alerts || [];
+  const windows = data.windows || [];
+  $("#tab-alert-count").textContent = String(alerts.length);
+
+  const alertBox = $("#stream-alerts-list");
+  if (!alerts.length) {
+    alertBox.innerHTML = `<div class="card-box muted">暂无实时告警。点击上方“⚡ 注入回流焊超温”即可演示 Kafka 推送 → 红线检测 → Neo4j 节点实时变红！</div>`;
+  } else {
+    alertBox.innerHTML = alerts
+      .slice(0, 6)
+      .map(
+        (a) => `
+        <div class="card-box" style="border-left:4px solid var(--crimson);">
+          <div class="action-head">
+            <span><strong>${esc(a.machine_id)}</strong> · <code>${esc(a.alarm_code)}</code> · <strong>${esc(a.param_name)} = ${a.observed_value} ${esc(a.unit)}</strong> (红线 ${a.threshold_value})</span>
+            <button class="btn-small btn-diag-alert" data-mid="${esc(a.machine_id)}" data-alarm="${esc(a.alarm_code)}" data-param="${esc(a.param_name)}">向 Agent 诊断并起草派工单</button>
+          </div>
+          <div class="muted">告警单号: ${esc(a.alert_id)} · 推荐备件: <code>${esc(a.spare_part_code || "-")}</code> · 依据手册: <code>${esc(a.source_doc_id || "-")}</code> · ${esc((a.event_time || "").slice(0, 19).replace("T", " "))}</div>
+        </div>`
+      )
+      .join("");
+    alertBox.querySelectorAll(".btn-diag-alert").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const q = `请查询 ${btn.dataset.mid} 的最新实时遥测与告警（${btn.dataset.alarm}），对照设备说明书红线与维修 SOP，给出原厂备件编码并起草一份 P0 维修派工单提案。`;
+        sendQuestion(q);
+      });
+    });
+  }
+
+  const winWrap = $("#stream-windows-wrap");
+  if (!windows.length) {
+    winWrap.innerHTML = `<div class="muted">暂无 1 分钟窗口聚合数据。</div>`;
+  } else {
+    winWrap.innerHTML = `
+      <table class="data-table">
+        <thead><tr><th>设备</th><th>参数</th><th>样本数</th><th>均值</th><th>极值 (Min / Max)</th><th>越限次数</th></tr></thead>
+        <tbody>
+          ${windows
+            .slice(0, 12)
+            .map(
+              (w) => `<tr>
+                <td><code>${esc(w.machine_id)}</code></td>
+                <td><code>${esc(w.param_name)}</code></td>
+                <td>${w.sample_count}</td>
+                <td>${w.avg_val} ${esc(w.unit)}</td>
+                <td>${w.min_val} / ${w.max_val}</td>
+                <td><span class="${w.breach_count > 0 ? "fail-tag" : "pass-tag"}">${w.breach_count}</span></td>
+              </tr>`
+            )
+            .join("")}
+        </tbody>
+      </table>`;
+  }
+}
+
 async function loadTraces() {
   const res = await fetch("/api/traces?limit=15");
   const { traces } = await res.json();
@@ -721,8 +780,33 @@ async function init() {
   });
 
   $("#btn-refresh-all").addEventListener("click", () => {
-    Promise.all([loadOverview(), loadGraph(), loadActions(), loadEvals(), loadTraces()]);
-    showToast("已刷新 PostgreSQL & Neo4j 实时状态");
+    Promise.all([loadOverview(), loadGraph(), loadStream(), loadActions(), loadEvals(), loadTraces()]);
+    showToast("已刷新 PostgreSQL & Neo4j & Kafka 实时状态");
+  });
+  $$(".btn-stream-sim").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const fault = btn.dataset.fault;
+      btn.disabled = true;
+      try {
+        const res = await fetch("/api/stream/simulate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fault_type: fault, ticks: 5 }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Simulation failed");
+        const alertsCnt = data.process?.alerts_triggered || 0;
+        showToast(
+          `Kafka 推送 ${data.produce.published_count} 条遥测 → 触发 ${alertsCnt} 条告警 → Neo4j 节点已同步`,
+          alertsCnt > 0 ? "error" : "ok"
+        );
+        await Promise.all([loadStream(), loadGraph(), loadOverview()]);
+      } catch (err) {
+        showToast(err.message, "error");
+      } finally {
+        btn.disabled = false;
+      }
+    });
   });
   $("#btn-new-chat").addEventListener("click", () => {
     state.chatHistory = [];
@@ -754,7 +838,7 @@ async function init() {
   $("#btn-reload-traces").addEventListener("click", loadTraces);
 
   setupGraphInteraction();
-  await Promise.all([loadOverview(), loadGraph(), loadActions(), loadEvals(), loadTraces()]);
+  await Promise.all([loadOverview(), loadGraph(), loadStream(), loadActions(), loadEvals(), loadTraces()]);
 }
 
 window.addEventListener("DOMContentLoaded", init);

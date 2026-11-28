@@ -35,6 +35,12 @@ class Settings(BaseSettings):
     neo4j_user: str = "neo4j"
     neo4j_password: str = "dao_neo4j_password"
 
+    # Real-Time Streaming (Redpanda Kafka-compatible + Flink)
+    kafka_bootstrap_servers: str = "localhost:19092"
+    kafka_telemetry_topic: str = "factory.telemetry"
+    kafka_alerts_topic: str = "factory.alerts"
+    flink_ui_url: str = "http://localhost:8081"
+
     @property
     def postgres_dsn(self) -> str:
         return (

@@ -410,6 +410,79 @@ class PostgresKnowledgeStore:
                 )
                 return _serialize_rows(cur.fetchall())
 
+    def query_realtime_telemetry(
+        self,
+        machine_id: str | None = None,
+        param_name: str | None = None,
+        limit: int = 20,
+    ) -> dict[str, Any]:
+        """Query latest 1-minute streaming telemetry windows and real-time threshold alerts."""
+        w_clauses: list[str] = []
+        w_params: list[Any] = []
+        a_clauses: list[str] = []
+        a_params: list[Any] = []
+
+        if machine_id:
+            w_clauses.append("UPPER(machine_id) = UPPER(%s)")
+            w_params.append(machine_id.strip())
+            a_clauses.append("UPPER(machine_id) = UPPER(%s)")
+            a_params.append(machine_id.strip())
+        if param_name:
+            w_clauses.append("LOWER(param_name) = LOWER(%s)")
+            w_params.append(param_name.strip())
+            a_clauses.append("LOWER(param_name) = LOWER(%s)")
+            a_params.append(param_name.strip())
+
+        w_where = ("WHERE " + " AND ".join(w_clauses)) if w_clauses else ""
+        a_where = ("WHERE " + " AND ".join(a_clauses)) if a_clauses else ""
+        w_params.append(limit)
+        a_params.append(limit)
+
+        try:
+            with psycopg.connect(self.settings.postgres_dsn, row_factory=dict_row) as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        f"""
+                        SELECT window_start, window_end, machine_id, param_name, unit,
+                               sample_count, avg_val, min_val, max_val, breach_count, updated_at
+                        FROM gold.fact_iot_window_1m
+                        {w_where}
+                        ORDER BY window_start DESC, machine_id ASC, param_name ASC
+                        LIMIT %s
+                        """,
+                        w_params,
+                    )
+                    windows = _serialize_rows(cur.fetchall())
+
+                    cur.execute(
+                        f"""
+                        SELECT alert_id, event_time, machine_id, line_id, param_name,
+                               observed_value, threshold_value, unit, alarm_code,
+                               severity, spare_part_code, source_doc_id, status
+                        FROM gold.fact_realtime_alerts
+                        {a_where}
+                        ORDER BY event_time DESC
+                        LIMIT %s
+                        """,
+                        a_params,
+                    )
+                    alerts = _serialize_rows(cur.fetchall())
+        except psycopg.errors.UndefinedTable:
+            return {
+                "filter": {"machine_id": machine_id, "param_name": param_name},
+                "windows": [],
+                "alerts": [],
+                "note": "尚未运行实时遥测流写入，请先执行 `dao stream-sim` 或在工作台触发实时流仿真。",
+            }
+
+        return {
+            "filter": {"machine_id": machine_id, "param_name": param_name},
+            "window_count": len(windows),
+            "alert_count": len(alerts),
+            "windows": windows,
+            "alerts": alerts,
+        }
+
     def execute_readonly_raw_sql(self, sql: str) -> dict[str, Any]:
         """Execute a strictly read-only SELECT query with 5s timeout (Baseline Text2SQL eval only)."""
         safe_sql = validate_readonly_select_sql(sql)

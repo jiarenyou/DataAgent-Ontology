@@ -154,6 +154,18 @@ def build_mcp_server() -> MCPServer:
         )
 
     @mcp.tool()
+    def query_realtime_telemetry(
+        machine_id: str | None = None,
+        param_name: str | None = None,
+        limit: int = 20,
+    ) -> str:
+        """Query latest 1-minute Kafka/Flink streaming telemetry windows and live threshold breach alerts."""
+        return toolset.execute(
+            "query_realtime_telemetry",
+            {"machine_id": machine_id, "param_name": param_name, "limit": limit},
+        )
+
+    @mcp.tool()
     def propose_maintenance_ticket(
         machine_id: str,
         alarm_code: str,

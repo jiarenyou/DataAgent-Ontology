@@ -221,6 +221,22 @@ class OntologyToolset:
             {
                 "type": "function",
                 "function": {
+                    "name": "query_realtime_telemetry",
+                    "description": "查询来自 Redpanda (Kafka) + 流式窗口计算的最新产线设备实时传感器 1 分钟窗口统计（均值/极值/越限次数）与实时超限告警记录。",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "machine_id": {"type": "string", "description": "标准设备 ID，如 SMT-L01-RF01（可选）"},
+                            "param_name": {"type": "string", "description": "传感器参数名，如 zone4_temp_c、n2_oxygen_ppm、nozzle_vacuum_kpa（可选）"},
+                            "limit": {"type": "integer", "description": "返回记录条数上限，默认 20"},
+                        },
+                        "required": [],
+                    },
+                },
+            },
+            {
+                "type": "function",
+                "function": {
                     "name": "propose_maintenance_ticket",
                     "description": "受控动力学动作（两阶段写回）：起草一份标准设备维修派工单提案（状态为 PENDING_CONFIRMATION，需工程师确认后才真正写入业务表与 Neo4j）。调用前必须先用查询/SOP工具核实设备、报警码、故障模式和排查步骤。",
                     "parameters": {
@@ -390,6 +406,13 @@ class OntologyToolset:
                 machine_id=args.get("machine_id"),
                 param_name=args.get("param_name"),
                 alarm_code=args.get("alarm_code"),
+            )
+
+        if tool_name == "query_realtime_telemetry":
+            return self.pg.query_realtime_telemetry(
+                machine_id=args.get("machine_id"),
+                param_name=args.get("param_name"),
+                limit=int(args.get("limit", 20)),
             )
 
         if tool_name == "propose_maintenance_ticket":

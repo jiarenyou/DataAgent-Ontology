@@ -68,7 +68,14 @@
    uv run --offline dao serve --host 127.0.0.1 --port 8000
    # 浏览器访问 http://127.0.0.1:8000
    ```
-10. **运行离线单元测试（校验本体一致性、SQL AST 护栏与 RRF 去重）**：
+10. **v1.2：启动轻量实时工业流（Redpanda Kafka + Apache Flink 1.20）并注入实时故障演练**：
+    ```bash
+    # 可选拉起 Redpanda (localhost:19092) + Flink Dashboard (http://localhost:8081)
+    docker compose --profile streaming up -d
+    # 模拟推送回流焊温区4超温遥测流 -> Kafka -> 1分钟窗口 & 红线告警 -> PG + Neo4j 实时点红
+    uv run --offline dao stream-sim --fault reflow_overtemp --ticks 5
+    ```
+11. **运行离线单元测试（校验本体一致性、PDF/TXT 解析、SQL AST 护栏、RRF 与流告警规则）**：
     ```bash
     uv run --offline python -m unittest discover -s tests -v
     ```

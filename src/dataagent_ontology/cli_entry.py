@@ -322,6 +322,48 @@ def serve(
     uvicorn.run("apps.api.server:app", host=host, port=port, reload=False)
 
 
+@app.command("stream-sim")
+def stream_sim(
+    fault: str = typer.Option(
+        "reflow_overtemp",
+        "--fault",
+        "-f",
+        help="Fault scenario: none | reflow_overtemp | mounter_vacuum | fct_overcurrent",
+    ),
+    ticks: int = typer.Option(5, "--ticks", "-t", help="Number of telemetry ticks to emit across 6 sensors"),
+) -> None:
+    """Run end-to-end Kafka (Redpanda) real-time telemetry simulation + PG/Neo4j digital twin sync."""
+    from dataagent_ontology.streaming.stream_processor import simulate_end_to_end_stream
+
+    settings = get_settings()
+    console.print(
+        f"[cyan]Streaming {ticks} ticks ({ticks * 6} events) to Kafka topic '{settings.kafka_telemetry_topic}' "
+        f"[scenario={fault}]...[/cyan]"
+    )
+    res = simulate_end_to_end_stream(settings, fault_type=fault, ticks=ticks)
+    proc = res["process"]
+    console.print(
+        Panel(
+            json.dumps(
+                {
+                    "kafka_topic_in": res["produce"]["topic"],
+                    "published_events": res["produce"]["published_count"],
+                    "consumed_events": proc["consumed_count"],
+                    "windows_upserted": proc["windows_upserted"],
+                    "alerts_triggered": proc["alerts_triggered"],
+                    "kafka_topic_alerts": proc.get("alerts_topic"),
+                    "neo4j_machines_updated": proc.get("neo4j_machines_updated"),
+                    "sample_alerts": proc.get("alerts", [])[:3],
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            title=f"Real-Time Streaming Result ({fault})",
+            border_style="green" if proc["alerts_triggered"] == 0 else "red",
+        )
+    )
+
+
 @app.command("eval")
 def run_eval(
     phase: int = typer.Option(2, "--phase", "-p", help="Benchmark phase: 1 (10 cases) | 2 (20 cases, 3-way)"),

@@ -40,6 +40,69 @@ services:
       timeout: 5s
       retries: 12
 
+  # ====================================================================
+  # Optional Lightweight Streaming Profile (v1.2): Redpanda + Flink 1.20
+  # Start with: docker compose --profile streaming up -d
+  # ====================================================================
+  redpanda:
+    image: redpandadata/redpanda:v24.2.11
+    container_name: dao-redpanda
+    profiles: ["streaming"]
+    restart: unless-stopped
+    command:
+      - redpanda
+      - start
+      - --overprovisioned
+      - --smp=1
+      - --memory=384M
+      - --reserve-memory=0M
+      - --node-id=0
+      - --check=false
+      - --kafka-addr=INTERNAL://0.0.0.0:9092,EXTERNAL://0.0.0.0:19092
+      - --advertise-kafka-addr=INTERNAL://redpanda:9092,EXTERNAL://localhost:19092
+    ports:
+      - "19092:19092"   # Kafka protocol (host access)
+      - "9644:9644"     # Redpanda Admin API
+    volumes:
+      - dao_redpanda_data:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -q 'Healthy:.*true'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  flink-jobmanager:
+    image: flink:1.20-java17
+    container_name: dao-flink-jm
+    profiles: ["streaming"]
+    restart: unless-stopped
+    ports:
+      - "8081:8081"     # Apache Flink Web Dashboard
+    command: jobmanager
+    environment:
+      - |
+        FLINK_PROPERTIES=
+        jobmanager.rpc.address: flink-jobmanager
+        jobmanager.memory.process.size: 1024m
+    volumes:
+      - ./infra/flink:/opt/flink/jobs:ro
+
+  flink-taskmanager:
+    image: flink:1.20-java17
+    container_name: dao-flink-tm
+    profiles: ["streaming"]
+    restart: unless-stopped
+    depends_on:
+      - flink-jobmanager
+    command: taskmanager
+    environment:
+      - |
+        FLINK_PROPERTIES=
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.numberOfTaskSlots: 2
+        taskmanager.memory.process.size: 1024m
+
 volumes:
   dao_postgres_data:
   dao_neo4j_data:
+  dao_redpanda_data:

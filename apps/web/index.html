@@ -115,6 +115,7 @@
     <section class="pane pane-right">
       <div class="tabs-bar">
         <button class="tab-btn active" data-tab="graph">本体知识图谱</button>
+        <button class="tab-btn" data-tab="stream">实时遥测流 <span id="tab-alert-count" class="count-pill">0</span></button>
         <button class="tab-btn" data-tab="actions">受控 Action 审批台 <span id="tab-action-count" class="count-pill">0</span></button>
         <button class="tab-btn" data-tab="evals">EDD 评测看板</button>
         <button class="tab-btn" data-tab="traces">Trace 与纠偏</button>
@@ -139,7 +140,30 @@
         </div>
       </div>
 
-      <!-- TAB 2: Kinetic Actions Approval Queue -->
+      <!-- TAB 2: Real-Time Streaming Telemetry (Redpanda Kafka + Flink) -->
+      <div id="tab-stream" class="tab-panel">
+        <div class="panel-scroll">
+          <div class="section-head">
+            <div>
+              <h3>实时产线遥测流（Redpanda Kafka + Flink SQL 数字孪生）</h3>
+              <p id="stream-meta" class="muted">Topic: factory.telemetry → 1分钟窗口聚合 &amp; OEM红线告警 → factory.alerts + Neo4j实时状态</p>
+            </div>
+            <a href="http://localhost:8081" target="_blank" class="btn-small" style="text-decoration:none;">Flink UI ↗</a>
+          </div>
+          <div class="preset-bar" style="border-radius:8px;border:1px solid var(--border);margin-bottom:12px;">
+            <button class="btn-small btn-stream-sim" data-fault="none">▶ 发送正常产线心跳</button>
+            <button class="btn-reject btn-stream-sim" data-fault="reflow_overtemp">⚡ 注入回流焊超温 (&gt;253°C)</button>
+            <button class="btn-reject btn-stream-sim" data-fault="mounter_vacuum">⚡ 注入贴片机负压异常 (&gt;-50kPa)</button>
+            <button class="btn-reject btn-stream-sim" data-fault="fct_overcurrent">⚡ 注入 FCT 过流 (&gt;850mA)</button>
+          </div>
+          <h4 style="margin:6px 0;">实时越限告警流（gold.fact_realtime_alerts）</h4>
+          <div id="stream-alerts-list" class="stack-list" style="margin-bottom:14px;"></div>
+          <h4 style="margin:6px 0;">最新 1 分钟滚动窗口遥测（gold.fact_iot_window_1m）</h4>
+          <div id="stream-windows-wrap" class="table-wrap"></div>
+        </div>
+      </div>
+
+      <!-- TAB 3: Kinetic Actions Approval Queue -->
       <div id="tab-actions" class="tab-panel">
         <div class="panel-scroll">
           <div class="section-head">

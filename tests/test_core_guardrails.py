@@ -110,6 +110,19 @@ class TestOntologyAndGuardrails(unittest.TestCase):
         self.assertFalse(bad_ok)
         self.assertTrue(any("metric_mismatch" in e for e in bad_errs))
 
+    def test_streaming_telemetry_fault_injection_and_redline_breach(self) -> None:
+        from dataagent_ontology.streaming.iot_producer import generate_telemetry_events
+        from dataagent_ontology.streaming.stream_processor import _check_breach
+
+        events = generate_telemetry_events(ticks=4, fault_type="reflow_overtemp")
+        self.assertEqual(len(events), 24)
+        z4_vals = [e["param_value"] for e in events if e["param_name"] == "zone4_temp_c"]
+        self.assertGreater(max(z4_vals), 253.0)
+
+        rule = {"alarm_low": 237.0, "alarm_high": 253.0}
+        self.assertEqual(_check_breach(245.5, rule), (False, None))
+        self.assertEqual(_check_breach(256.8, rule), (True, 253.0))
+
 
 if __name__ == "__main__":
     unittest.main()

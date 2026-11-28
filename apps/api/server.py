@@ -62,6 +62,14 @@ class FeedbackRequest(BaseModel):
     feedback: str = Field(min_length=1)
 
 
+class StreamSimRequest(BaseModel):
+    fault_type: str = Field(
+        default="reflow_overtemp",
+        pattern="^(none|reflow_overtemp|mounter_vacuum|fct_overcurrent)$",
+    )
+    ticks: int = Field(default=5, ge=1, le=20)
+
+
 def create_app() -> FastAPI:
     runtime_box: dict[str, AppRuntime] = {}
 
@@ -253,6 +261,36 @@ def create_app() -> FastAPI:
     def list_knowledge_docs(doc_type: str | None = None) -> dict[str, Any]:
         docs = get_rt().pg_store.list_knowledge_documents(doc_type=doc_type)
         return {"count": len(docs), "documents": docs}
+
+    @app.get("/api/stream/status")
+    def get_stream_status(machine_id: str | None = None) -> dict[str, Any]:
+        rt = get_rt()
+        telemetry = rt.pg_store.query_realtime_telemetry(machine_id=machine_id, limit=25)
+        return {
+            "kafka_bootstrap": rt.settings.kafka_bootstrap_servers,
+            "telemetry_topic": rt.settings.kafka_telemetry_topic,
+            "alerts_topic": rt.settings.kafka_alerts_topic,
+            "flink_ui_url": rt.settings.flink_ui_url,
+            **telemetry,
+        }
+
+    @app.post("/api/stream/simulate")
+    def trigger_stream_simulation(req: StreamSimRequest) -> dict[str, Any]:
+        from dataagent_ontology.streaming.stream_processor import simulate_end_to_end_stream
+
+        rt = get_rt()
+        try:
+            return simulate_end_to_end_stream(
+                rt.settings,
+                neo4j_driver=rt.neo4j_store.driver,
+                fault_type=req.fault_type,
+                ticks=req.ticks,
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(
+                status_code=503,
+                detail=f"Streaming broker unavailable (start with `docker compose --profile streaming up -d`): {exc}",
+            ) from exc
 
     @app.get("/api/evals")
     def get_eval_results() -> dict[str, Any]:
