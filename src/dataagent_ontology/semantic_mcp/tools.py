@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from dataagent_ontology.knowledge_store.action_store import ActionStore
 from dataagent_ontology.knowledge_store.hybrid_rag import HybridGraphRAGStore
 from dataagent_ontology.knowledge_store.neo4j_store import Neo4jKnowledgeStore
 from dataagent_ontology.knowledge_store.pg_store import PostgresKnowledgeStore
@@ -12,7 +13,7 @@ from dataagent_ontology.ontology_loader import OntologyRegistry
 
 
 class OntologyToolset:
-    """Seven deterministic, YAML-governed tools bridging Agent <-> PG/Neo4j/pgvector Hybrid GraphRAG."""
+    """Nine deterministic, YAML-governed tools (7 Read/GraphRAG + 2 Two-Phase Action Proposals)."""
 
     def __init__(
         self,
@@ -20,11 +21,13 @@ class OntologyToolset:
         pg_store: PostgresKnowledgeStore,
         neo4j_store: Neo4jKnowledgeStore,
         rag_store: HybridGraphRAGStore | None = None,
+        action_store: ActionStore | None = None,
     ) -> None:
         self.ontology = ontology
         self.pg = pg_store
         self.neo4j = neo4j_store
         self.rag = rag_store
+        self.actions = action_store
 
     def openai_tool_schemas(self) -> list[dict[str, Any]]:
         """Return OpenAI-compatible function-calling schemas for GLM / DeepSeek."""
@@ -186,6 +189,61 @@ class OntologyToolset:
                     },
                 },
             },
+            {
+                "type": "function",
+                "function": {
+                    "name": "propose_maintenance_ticket",
+                    "description": "受控动力学动作（两阶段写回）：起草一份标准设备维修派工单提案（状态为 PENDING_CONFIRMATION，需工程师确认后才真正写入业务表与 Neo4j）。调用前必须先用查询/SOP工具核实设备、报警码、故障模式和排查步骤。",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "machine_id": {"type": "string", "description": "标准设备 ID，如 SMT-L01-RF01"},
+                            "alarm_code": {"type": "string", "description": "标准报警码，如 ALM-TEMP-05"},
+                            "suspected_failure_mode_id": {
+                                "type": "string",
+                                "description": "故障模式 ID，如 FM-BGA-COLD-SOLDER",
+                            },
+                            "priority": {
+                                "type": "string",
+                                "enum": ["P0", "P1", "P2"],
+                                "description": "维修优先级",
+                            },
+                            "suggested_steps": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                                "description": "结合 SOP 整理的标准化现场检修与放行步骤列表",
+                            },
+                        },
+                        "required": [
+                            "machine_id",
+                            "alarm_code",
+                            "suspected_failure_mode_id",
+                            "priority",
+                            "suggested_steps",
+                        ],
+                    },
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "propose_lot_quarantine",
+                    "description": "受控动力学动作（两阶段写回）：起草一份疑似异常来料批次隔离（QUARANTINE）提案（状态为 PENDING_CONFIRMATION，需质量工程师人工审批后才会更新 PG 与 Neo4j 批次状态）。",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "lot_id": {"type": "string", "description": "待隔离的来料批次号，如 LOT-PM8550-2611B"},
+                            "reason": {"type": "string", "description": "隔离依据（含良率下跌证据、报警/故障模式及 SOP 判定依据）"},
+                            "impacted_work_order_ids": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                                "description": "受波及需拦截的工单号列表（工具也会自动从图谱/金层补全校验）",
+                            },
+                        },
+                        "required": ["lot_id", "reason"],
+                    },
+                },
+            },
         ]
 
     def execute(self, tool_name: str, arguments: dict[str, Any]) -> str:
@@ -219,6 +277,15 @@ class OntologyToolset:
                         "pitfall_note": v.pitfall_note,
                     }
                     for k, v in self.ontology.metrics.items()
+                },
+                "actions": {
+                    k: {
+                        "display_name": v.display_name,
+                        "target_object": v.target_object,
+                        "requires_human_confirmation": v.requires_human_confirmation,
+                        "description": v.description,
+                    }
+                    for k, v in self.ontology.actions.items()
                 },
             }
 
@@ -286,6 +353,26 @@ class OntologyToolset:
                 query=args["query"],
                 entity_id=args.get("entity_id"),
                 top_k=int(args.get("top_k", 5)),
+            )
+
+        if tool_name == "propose_maintenance_ticket":
+            if self.actions is None:
+                return {"error": "ActionStore is not configured."}
+            return self.actions.propose_maintenance_ticket(
+                machine_id=args["machine_id"],
+                alarm_code=args["alarm_code"],
+                suspected_failure_mode_id=args["suspected_failure_mode_id"],
+                priority=args["priority"],
+                suggested_steps=args["suggested_steps"],
+            )
+
+        if tool_name == "propose_lot_quarantine":
+            if self.actions is None:
+                return {"error": "ActionStore is not configured."}
+            return self.actions.propose_lot_quarantine(
+                lot_id=args["lot_id"],
+                reason=args["reason"],
+                impacted_work_order_ids=args.get("impacted_work_order_ids"),
             )
 
         return {"error": f"Unknown tool: {tool_name}"}

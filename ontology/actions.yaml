@@ -1,5 +1,5 @@
-version: "0.1"
-description: "受控动力学动作契约（Phase 3 启用写回与人工确认闭环，Phase 1 仅保留契约定义）"
+version: "0.3"
+description: "受控动力学动作契约（Phase 3 启用两阶段写回：Agent 起草提案 -> 人类确认 -> PostgreSQL & Neo4j 原子写回）"
 
 actions:
   - name: create_maintenance_ticket

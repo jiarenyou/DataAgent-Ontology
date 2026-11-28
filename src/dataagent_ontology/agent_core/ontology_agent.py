@@ -11,6 +11,7 @@ from typing import Any
 from openai import OpenAI
 
 from dataagent_ontology.config import Settings
+from dataagent_ontology.knowledge_store.action_store import ActionStore
 from dataagent_ontology.knowledge_store.hybrid_rag import HybridGraphRAGStore
 from dataagent_ontology.knowledge_store.neo4j_store import Neo4jKnowledgeStore
 from dataagent_ontology.knowledge_store.pg_store import PostgresKnowledgeStore
@@ -28,7 +29,10 @@ SYSTEM_PROMPT = """你是一名智能手机制造领域的「数据与业务本�
    - 停线/缺料对上层模组/整机与在制量产工单的波及 + 二供替代料 -> 调用 `analyze_bom_impact`
    - 来料批次正向流向或良率骤降反向查问题批次 -> 调用 `trace_lot_lineage`
    - 维修排查步骤、工艺红线参数（温度/负压/烘烤/气密/氧含量）、ECN 切料条件、批次隔离流程与放行标准 -> **必须调用 `search_sop_knowledge`**（并尽量传入相关设备/报警/料号/故障模式 ID 触发图谱扩展），回答时请引用对应 SOP 文档编号（如 `SOP-RF-001`、`SOP-ECN-088`）。
-5. **输出格式要求**：回答简明、结构化、数据精确（百分比保留两位小数如 97.24%）。凡提及物料/主板/整机/工单/批次/故障模式/SOP 文档时，**必须同时写出其标准编码 ID**（例如 `NovaX-Pro 主板总成 (PCBA-NOVAX-PRO)`、`SOP-RF-001`）；汇总数量直接引用工具返回的统计字段，禁止自行心算叠加。
+5. **受控动力学动作（Human-in-the-loop）**：
+   - 当用户要求生成设备维修派工单或冻结/隔离异常来料批次时，先用只读工具核实依据与 SOP 步骤，再调用 `propose_maintenance_ticket` 或 `propose_lot_quarantine` 生成 **待人工确认提案（PENDING_CONFIRMATION）**。
+   - **严禁声称数据库/WMS 状态已经生效**：必须在回复中明确给出 `proposal_id` 与审批命令（`uv run --offline dao approve-action <proposal_id>`），提醒工程师审核确认后才会执行双库写回。
+6. **输出格式要求**：回答简明、结构化、数据精确（百分比保留两位小数如 97.24%）。凡提及物料/主板/整机/工单/批次/故障模式/SOP 文档时，**必须同时写出其标准编码 ID**（例如 `NovaX-Pro 主板总成 (PCBA-NOVAX-PRO)`、`SOP-RF-001`）；汇总数量直接引用工具返回的统计字段，禁止自行心算叠加。
 """
 
 
@@ -42,7 +46,7 @@ class AgentResponse:
 
 
 class OntologyAgent:
-    """Transparent function-calling loop over the 7 governed Ontology + Hybrid GraphRAG tools."""
+    """Transparent function-calling loop over the 9 governed Ontology + GraphRAG + Action tools."""
 
     def __init__(
         self,
@@ -51,11 +55,12 @@ class OntologyAgent:
         pg_store: PostgresKnowledgeStore,
         neo4j_store: Neo4jKnowledgeStore,
         rag_store: HybridGraphRAGStore | None = None,
-        max_rounds: int = 7,
+        action_store: ActionStore | None = None,
+        max_rounds: int = 8,
     ) -> None:
         self.settings = settings
         self.pg = pg_store
-        self.toolset = OntologyToolset(ontology, pg_store, neo4j_store, rag_store)
+        self.toolset = OntologyToolset(ontology, pg_store, neo4j_store, rag_store, action_store)
         self.max_rounds = max_rounds
         self.client = OpenAI(
             api_key=settings.llm_api_key,

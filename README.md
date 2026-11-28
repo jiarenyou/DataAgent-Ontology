@@ -41,6 +41,28 @@
    ```bash
    uv run --offline dao eval --phase 2
    ```
+7. **Phase 3：受控动力学动作（Human-in-the-Loop）与 Trace 纠偏闭环**：
+   ```bash
+   # 查看待审/已执行 Action 提案
+   uv run --offline dao actions
+   # 工程师审批并触发 PG + Neo4j 双库原子写回
+   uv run --offline dao approve-action <PROPOSAL_ID> --approver "PQE-Zhang"
+   # 查看交互 Trace、记录纠偏意见并导出反哺清单
+   uv run --offline dao traces --limit 10
+   uv run --offline dao feedback <TRACE_ID> "纠偏口径说明"
+   uv run --offline dao export-feedback
+   ```
+8. **Phase 3：作为标准 MCP Server 接入外部 AI 客户端（Cursor / Claude Desktop / Antigravity）**：
+   ```json
+   {
+     "mcpServers": {
+       "dataagent-ontology": {
+         "command": "uv",
+         "args": ["--directory", "/Volumes/磁盘1/project/DataAgent-Ontology", "run", "--offline", "dao", "mcp"]
+       }
+     }
+   }
+   ```
 
 ## 实测评测对比（`glm-4-plus` + `embedding-3`）
 

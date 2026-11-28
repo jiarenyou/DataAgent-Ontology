@@ -1,7 +1,8 @@
-"""CLI entrypoint for DataAgent-Ontology (Phase 1 & Phase 2 commands)."""
+"""CLI entrypoint for DataAgent-Ontology (Phase 1, 2 & 3 commands)."""
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from dataagent_ontology.data_pipeline.generator import generate_smartphone_facto
 from dataagent_ontology.data_pipeline.neo4j_sync import run_neo4j_sync
 from dataagent_ontology.data_pipeline.pg_etl import run_pg_etl
 from dataagent_ontology.data_pipeline.sop_ingest import run_sop_ingest
+from dataagent_ontology.knowledge_store.action_store import ActionStore
 from dataagent_ontology.knowledge_store.hybrid_rag import HybridGraphRAGStore
 from dataagent_ontology.knowledge_store.neo4j_store import Neo4jKnowledgeStore
 from dataagent_ontology.knowledge_store.pg_store import PostgresKnowledgeStore
@@ -65,6 +67,9 @@ def seed(
 
     console.print("[cyan]3/4[/cyan] Syncing Gold Ontology Layer into Neo4j Community...")
     neo_stats = run_neo4j_sync(settings)
+
+    # Ensure Phase 3 operational action tables exist after seed
+    ActionStore(settings, reg).ensure_tables()
 
     pg_table = Table(title="PostgreSQL Medallion ETL Summary")
     pg_table.add_column("Check", style="cyan")
@@ -125,23 +130,24 @@ def ingest_sops() -> None:
 
 @app.command("ask")
 def ask(
-    question: str = typer.Argument(..., help="Natural language question about the smartphone factory"),
+    question: str = typer.Argument(..., help="Natural language question or action request"),
     mode: str = typer.Option("ontology", "--mode", "-m", help="Agent mode: ontology | baseline | vector_rag"),
     show_tools: bool = typer.Option(True, "--show-tools/--no-tools", help="Display tool call trace"),
 ) -> None:
-    """Ask a question to Ontology+GraphRAG Agent, Baseline Text2SQL, or Pure Vector RAG."""
+    """Ask a question (or draft a governed Action) via Ontology+GraphRAG or Baseline agents."""
     settings = get_settings()
     ontology = load_ontology()
     pg_store = PostgresKnowledgeStore(settings, ontology)
     neo4j_store = Neo4jKnowledgeStore(settings)
     rag_store = HybridGraphRAGStore(settings, pg_store)
+    action_store = ActionStore(settings, ontology)
     try:
         if mode == "baseline":
             agent = BaselineText2SQLAgent(settings, pg_store)
         elif mode == "vector_rag":
             agent = BaselineVectorRAGAgent(settings, pg_store, rag_store)
         else:
-            agent = OntologyAgent(settings, ontology, pg_store, neo4j_store, rag_store)
+            agent = OntologyAgent(settings, ontology, pg_store, neo4j_store, rag_store, action_store)
 
         res = agent.ask(question)
     finally:
@@ -159,6 +165,142 @@ def ask(
         console.print(t)
 
     console.print(Panel(res.answer, title=f"Answer ({res.mode})", border_style="green"))
+
+
+# ======================================================================
+# Phase 3: Human-in-the-Loop Kinetic Actions & Trace Feedback Commands
+# ======================================================================
+
+
+@app.command("actions")
+def list_actions(
+    status: str | None = typer.Option(None, "--status", "-s", help="Filter: PENDING_CONFIRMATION | EXECUTED | REJECTED"),
+    limit: int = typer.Option(20, "--limit", "-n"),
+) -> None:
+    """List kinetic action proposals and their approval/execution status."""
+    store = ActionStore(get_settings(), load_ontology())
+    rows = store.list_proposals(status=status, limit=limit)
+    table = Table(title=f"Kinetic Action Proposals ({len(rows)})")
+    table.add_column("Proposal ID", style="cyan")
+    table.add_column("Action", style="magenta")
+    table.add_column("Target")
+    table.add_column("Status")
+    table.add_column("Reviewer")
+    table.add_column("Execution / Summary")
+    for r in rows:
+        st = r["status"]
+        badge = (
+            f"[yellow]{st}[/yellow]"
+            if st == "PENDING_CONFIRMATION"
+            else (f"[green]{st}[/green]" if st == "EXECUTED" else f"[red]{st}[/red]")
+        )
+        detail = json.dumps(r["execution_result"] or r["payload_json"], ensure_ascii=False)[:80]
+        table.add_row(
+            r["proposal_id"],
+            r["action_name"],
+            f"{r['target_object']}:{r['target_id']}",
+            badge,
+            r["reviewed_by"] or "-",
+            detail,
+        )
+    console.print(table)
+
+
+@app.command("approve-action")
+def approve_action(
+    proposal_id: str = typer.Argument(..., help="Proposal ID (e.g. ACT-LQ-XXXXXXXX)"),
+    approver: str = typer.Option("engineer", "--approver", "-a", help="Engineer approving this action"),
+    note: str = typer.Option("Confirmed after review", "--note", "-n"),
+) -> None:
+    """Approve a PENDING action proposal and execute atomic PostgreSQL + Neo4j write-back."""
+    store = ActionStore(get_settings(), load_ontology())
+    res = store.approve_proposal(proposal_id, approver=approver, note=note)
+    if "error" in res:
+        console.print(f"[red][ERROR][/red] {res['error']}")
+        raise typer.Exit(code=1)
+    console.print(
+        Panel(
+            json.dumps(res, ensure_ascii=False, indent=2),
+            title=f"Action Executed ({res['proposal_id']})",
+            border_style="green",
+        )
+    )
+
+
+@app.command("reject-action")
+def reject_action(
+    proposal_id: str = typer.Argument(..., help="Proposal ID to reject"),
+    reason: str = typer.Option(..., "--reason", "-r", help="Reason for rejection"),
+    reviewer: str = typer.Option("engineer", "--reviewer"),
+) -> None:
+    """Reject a PENDING action proposal without mutating operational tables."""
+    store = ActionStore(get_settings(), load_ontology())
+    res = store.reject_proposal(proposal_id, reason=reason, reviewer=reviewer)
+    if "error" in res:
+        console.print(f"[red][ERROR][/red] {res['error']}")
+        raise typer.Exit(code=1)
+    console.print(f"[yellow][REJECTED][/yellow] {res['proposal_id']} — {res['reason']}")
+
+
+@app.command("traces")
+def list_traces(
+    limit: int = typer.Option(15, "--limit", "-n"),
+    mode: str | None = typer.Option(None, "--mode", "-m", help="Filter by agent_mode"),
+    annotated: bool = typer.Option(False, "--annotated", help="Only show traces with human feedback"),
+) -> None:
+    """Inspect recent audit.interaction_trace logs."""
+    store = ActionStore(get_settings(), load_ontology())
+    rows = store.list_traces(limit=limit, mode=mode, only_annotated=annotated)
+    table = Table(title=f"Interaction Traces (latest {len(rows)})")
+    table.add_column("ID", style="cyan")
+    table.add_column("Mode", style="magenta")
+    table.add_column("Tools", justify="right")
+    table.add_column("Latency", justify="right")
+    table.add_column("Question")
+    table.add_column("Human Feedback", style="green")
+    for r in rows:
+        table.add_row(
+            str(r["trace_id"]),
+            r["agent_mode"],
+            str(r["tool_call_count"]),
+            f"{r['latency_ms']}ms",
+            (r["question"] or "")[:48],
+            (r["human_feedback"] or "-")[:40],
+        )
+    console.print(table)
+
+
+@app.command("feedback")
+def add_feedback(
+    trace_id: int = typer.Argument(..., help="Trace ID from `dao traces`"),
+    note: str = typer.Argument(..., help="Corrective feedback or ontology rule suggestion"),
+) -> None:
+    """Attach human corrective feedback to an interaction trace for Ontology evolution."""
+    store = ActionStore(get_settings(), load_ontology())
+    res = store.add_trace_feedback(trace_id, note)
+    if "error" in res:
+        console.print(f"[red][ERROR][/red] {res['error']}")
+        raise typer.Exit(code=1)
+    console.print(f"[green][OK] Feedback saved on trace #{res['trace_id']}:[/green] {res['human_feedback']}")
+
+
+@app.command("export-feedback")
+def export_feedback() -> None:
+    """Export human-annotated traces into evals/results/feedback_backlog.yaml."""
+    store = ActionStore(get_settings(), load_ontology())
+    res = store.export_feedback_backlog()
+    console.print(
+        f"[green][OK] Exported {res['exported_count']} annotated trace(s) to "
+        f"[underline]{res['output_path']}[/underline][/green]"
+    )
+
+
+@app.command("mcp")
+def start_mcp() -> None:
+    """Start the standard stdio Model Context Protocol (MCP) Server."""
+    from dataagent_ontology.semantic_mcp.mcp_server import run_mcp_server
+
+    run_mcp_server()
 
 
 @app.command("eval")
