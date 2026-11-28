@@ -60,13 +60,25 @@ class HybridGraphRAGStore:
         )
         return _format_pgvector(resp.data[0].embedding)
 
-    def vector_search(self, query: str, top_k: int = 5, qvec: str | None = None) -> list[dict[str, Any]]:
-        """Pure pgvector cosine similarity search over gold.sop_chunks (reuses qvec when provided)."""
+    def vector_search(
+        self,
+        query: str,
+        top_k: int = 5,
+        qvec: str | None = None,
+        doc_type: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Pure pgvector cosine similarity search over gold.sop_chunks with optional doc_type filter."""
         vec_literal = qvec or self._embed_query(query)
+        where_sql = "WHERE doc_type = %s" if doc_type else ""
+        params: list[Any] = [vec_literal]
+        if doc_type:
+            params.append(doc_type.strip().upper())
+        params.extend([vec_literal, top_k])
+
         with psycopg.connect(self.settings.postgres_dsn, row_factory=dict_row) as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    """
+                    f"""
                     SELECT
                         chunk_id,
                         doc_id,
@@ -79,10 +91,11 @@ class HybridGraphRAGStore:
                         linked_parts,
                         ROUND((1 - (embedding <=> %s::vector))::numeric, 4)::float AS vector_score
                     FROM gold.sop_chunks
+                    {where_sql}
                     ORDER BY embedding <=> %s::vector ASC
                     LIMIT %s
                     """,
-                    (vec_literal, vec_literal, top_k),
+                    params,
                 )
                 return [dict(r) for r in cur.fetchall()]
 
@@ -118,13 +131,24 @@ class HybridGraphRAGStore:
             )
             return [dict(r) for r in recs]
 
-    def _fetch_chunks_by_doc_ids(self, doc_ids: list[str], qvec: str, limit: int = 8) -> list[dict[str, Any]]:
+    def _fetch_chunks_by_doc_ids(
+        self,
+        doc_ids: list[str],
+        qvec: str,
+        limit: int = 8,
+        doc_type: str | None = None,
+    ) -> list[dict[str, Any]]:
         if not doc_ids:
             return []
+        type_clause = "AND doc_type = %s" if doc_type else ""
+        params: list[Any] = [qvec, doc_ids]
+        if doc_type:
+            params.append(doc_type.strip().upper())
+        params.extend([qvec, limit])
         with psycopg.connect(self.settings.postgres_dsn, row_factory=dict_row) as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    """
+                    f"""
                     SELECT
                         chunk_id,
                         doc_id,
@@ -138,10 +162,11 @@ class HybridGraphRAGStore:
                         ROUND((1 - (embedding <=> %s::vector))::numeric, 4)::float AS vector_score
                     FROM gold.sop_chunks
                     WHERE doc_id = ANY(%s)
+                    {type_clause}
                     ORDER BY embedding <=> %s::vector ASC
                     LIMIT %s
                     """,
-                    (qvec, doc_ids, qvec, limit),
+                    params,
                 )
                 return [dict(r) for r in cur.fetchall()]
 
@@ -149,12 +174,12 @@ class HybridGraphRAGStore:
         self,
         query: str,
         entity_id: str | None = None,
+        doc_type: str | None = None,
         top_k: int = 5,
     ) -> dict[str, Any]:
-        """Hybrid GraphRAG: pgvector recall + Neo4j 2-hop SOP graph expansion fused via RRF (k=60)."""
+        """Hybrid GraphRAG: pgvector recall + Neo4j 2-hop graph expansion fused via RRF (k=60)."""
         qvec = self._embed_query(query)
 
-        # Extract candidate entity IDs from query + explicit entity_id, auto-resolving legacy aliases
         raw_seeds = list(_ENTITY_TOKEN_RE.findall(query))
         if entity_id:
             raw_seeds.append(entity_id.strip())
@@ -170,13 +195,15 @@ class HybridGraphRAGStore:
                 resolved_seeds.append(token.upper())
 
         # Channel 1: Vector Recall (reuses qvec -> strictly 1 embedding API call per hybrid search!)
-        vec_hits = self.vector_search(query, top_k=max(top_k * 2, 8), qvec=qvec)
+        vec_hits = self.vector_search(query, top_k=max(top_k * 2, 8), qvec=qvec, doc_type=doc_type)
 
         # Channel 2: Ontology Graph 2-Hop Recall
         graph_docs = self._graph_expand_doc_ids(resolved_seeds)
         graph_doc_ids = [g["doc_id"] for g in graph_docs]
         graph_doc_meta = {g["doc_id"]: g for g in graph_docs}
-        graph_hits = self._fetch_chunks_by_doc_ids(graph_doc_ids, qvec, limit=max(top_k * 2, 8))
+        graph_hits = self._fetch_chunks_by_doc_ids(
+            graph_doc_ids, qvec, limit=max(top_k * 2, 8), doc_type=doc_type
+        )
 
         # Reciprocal Rank Fusion (RRF, k=60)
         k_rrf = 60.0

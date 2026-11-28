@@ -168,17 +168,30 @@ class OntologyToolset:
                 "type": "function",
                 "function": {
                     "name": "search_sop_knowledge",
-                    "description": "混合 GraphRAG（Neo4j 本体 2 跳扩展 + pgvector 语义向量 RRF 融合）知识检索工具。用于查询非结构化设备维修 SOP、工艺参数红线（如炉温/负压/烘烤参数/气密性测试）、ECN 切换作业指导、来料批次隔离流程与复产放行标准。",
+                    "description": "混合 GraphRAG（Neo4j 本体 2 跳扩展 + pgvector 语义向量 RRF 融合）多类型工业知识检索工具。支持检索维修 SOP、OEM 设备说明书（额定参数/备件清单）、元器件 Datasheet 规格书、ECN 通知、交接班早期异常日志与 8D 质量报告，并可按 doc_type 精准过滤防串台。",
                     "parameters": {
                         "type": "object",
                         "properties": {
                             "query": {
                                 "type": "string",
-                                "description": "自然语言工艺或维修检索问题，例如 '回流焊温区超温氮气氧含量和首件放行标准'",
+                                "description": "自然语言检索问题，例如 '回流焊热电偶备件型号及交接班早期异常记录'",
                             },
                             "entity_id": {
                                 "type": "string",
-                                "description": "可选的本体锚点 ID（如 SMT-L01-RF01、ALM-TEMP-05、FM-PMIC-DEFECT、MAT-IC-PM8550、LOT-PM8550-2611B），用于触发 Neo4j 图谱扩展召回",
+                                "description": "可选的本体锚点 ID（如 SMT-L01-RF01、ALM-TEMP-05、FM-PMIC-DEFECT、MAT-IC-PM8550），用于触发 Neo4j 图谱扩展召回",
+                            },
+                            "doc_type": {
+                                "type": "string",
+                                "enum": [
+                                    "MAINTENANCE_SOP",
+                                    "EQUIPMENT_MANUAL",
+                                    "COMPONENT_DATASHEET",
+                                    "SHIFT_LOG_8D",
+                                    "ECN_BULLETIN",
+                                    "QUALITY_GUIDE",
+                                    "PROCESS_SPEC",
+                                ],
+                                "description": "可选：按文档分类过滤（如只查设备说明书 EQUIPMENT_MANUAL、芯片规格书 COMPONENT_DATASHEET 或交接班/8D 报告 SHIFT_LOG_8D）",
                             },
                             "top_k": {
                                 "type": "integer",
@@ -186,6 +199,22 @@ class OntologyToolset:
                             },
                         },
                         "required": ["query"],
+                    },
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "query_equipment_spec",
+                    "description": "确定性查询结构化 OEM 设备工艺红线与原厂备件清单（gold.dim_equipment_spec），包含正常运行区间、高低报警阈值（直接对接 Flink 实时告警规则）及认证备件编码。",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "machine_id": {"type": "string", "description": "标准设备 ID，如 SMT-L01-RF01（可选）"},
+                            "param_name": {"type": "string", "description": "参数名称，如 zone4_temp_c、nozzle_vacuum_kpa（可选）"},
+                            "alarm_code": {"type": "string", "description": "关联报警码，如 ALM-TEMP-05（可选）"},
+                        },
+                        "required": [],
                     },
                 },
             },
@@ -352,7 +381,15 @@ class OntologyToolset:
             return self.rag.hybrid_search(
                 query=args["query"],
                 entity_id=args.get("entity_id"),
+                doc_type=args.get("doc_type"),
                 top_k=int(args.get("top_k", 5)),
+            )
+
+        if tool_name == "query_equipment_spec":
+            return self.pg.query_equipment_spec(
+                machine_id=args.get("machine_id"),
+                param_name=args.get("param_name"),
+                alarm_code=args.get("alarm_code"),
             )
 
         if tool_name == "propose_maintenance_ticket":

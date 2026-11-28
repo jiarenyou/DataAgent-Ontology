@@ -28,7 +28,8 @@ SYSTEM_PROMPT = """你是一名智能手机制造领域的「数据与业务本�
    - 设备报警与根因定位 -> 调用 `trace_alarm_root_cause`
    - 停线/缺料对上层模组/整机与在制量产工单的波及 + 二供替代料 -> 调用 `analyze_bom_impact`
    - 来料批次正向流向或良率骤降反向查问题批次 -> 调用 `trace_lot_lineage`
-   - 维修排查步骤、工艺红线参数（温度/负压/烘烤/气密/氧含量）、ECN 切料条件、批次隔离流程与放行标准 -> **必须调用 `search_sop_knowledge`**（并尽量传入相关设备/报警/料号/故障模式 ID 触发图谱扩展），回答时请引用对应 SOP 文档编号（如 `SOP-RF-001`、`SOP-ECN-088`）。
+   - 维修排查步骤、OEM 设备说明书（额定功率/备件清单）、芯片/模组 Datasheet、ECN 切料条件、交接班早期异常日志与 8D 报告 -> **必须调用 `search_sop_knowledge`**（可按 `doc_type` 精准过滤如 `EQUIPMENT_MANUAL` / `COMPONENT_DATASHEET` / `SHIFT_LOG_8D` / `MAINTENANCE_SOP`，并尽量传入相关实体 ID 触发图谱扩展），回答时引用对应文档编号。
+   - 查询设备的结构化工艺上下限、高低报警阈值与原厂备件编码 -> 优先调用 `query_equipment_spec`。
 5. **受控动力学动作（Human-in-the-loop）**：
    - 当用户要求生成设备维修派工单或冻结/隔离异常来料批次时，先用只读工具核实依据与 SOP 步骤，再调用 `propose_maintenance_ticket` 或 `propose_lot_quarantine` 生成 **待人工确认提案（PENDING_CONFIRMATION）**。
    - **严禁声称数据库/WMS 状态已经生效**：必须在回复中明确给出 `proposal_id` 与审批命令（`uv run --offline dao approve-action <proposal_id>`），提醒工程师审核确认后才会执行双库写回。

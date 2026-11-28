@@ -1,7 +1,7 @@
 [project]
 name = "dataagent-ontology"
-version = "1.0.0"
-description = "Smartphone manufacturing Data + Ontology Agent: root-cause analysis, multi-level BOM impact, lot traceability, Hybrid GraphRAG, Kinetic Actions, MCP Server, and Interactive Workbench."
+version = "1.1.0"
+description = "Smartphone manufacturing Data + Ontology Agent: root-cause analysis, multi-level BOM impact, lot traceability, Multi-Modal Hybrid GraphRAG, Equipment Specs, Kinetic Actions, MCP Server, and Workbench."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -12,6 +12,7 @@ dependencies = [
     "psycopg[binary]>=3.2.0",
     "pydantic>=2.9.0",
     "pydantic-settings>=2.6.0",
+    "pypdf>=5.0.0",
     "pyyaml>=6.0.2",
     "rich>=13.9.0",
     "sqlglot>=25.20.0",

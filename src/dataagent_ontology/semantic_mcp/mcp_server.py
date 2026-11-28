@@ -132,12 +132,25 @@ def build_mcp_server() -> MCPServer:
     def search_sop_knowledge(
         query: str,
         entity_id: str | None = None,
+        doc_type: str | None = None,
         top_k: int = 5,
     ) -> str:
-        """Hybrid GraphRAG (pgvector + Neo4j 2-hop SOP expansion with RRF) over 15 manufacturing SOPs."""
+        """Hybrid GraphRAG (pgvector + Neo4j 2-hop expansion with RRF) over SOPs, OEM manuals, datasheets & shift logs."""
         return toolset.execute(
             "search_sop_knowledge",
-            {"query": query, "entity_id": entity_id, "top_k": top_k},
+            {"query": query, "entity_id": entity_id, "doc_type": doc_type, "top_k": top_k},
+        )
+
+    @mcp.tool()
+    def query_equipment_spec(
+        machine_id: str | None = None,
+        param_name: str | None = None,
+        alarm_code: str | None = None,
+    ) -> str:
+        """Query structured OEM equipment parameter redlines, alarm thresholds, and certified spare parts."""
+        return toolset.execute(
+            "query_equipment_spec",
+            {"machine_id": machine_id, "param_name": param_name, "alarm_code": alarm_code},
         )
 
     @mcp.tool()

@@ -1,6 +1,6 @@
-version: "1.0"
+version: "1.1"
 domain: "smartphone_manufacturing"
-description: "智能手机制造核心业务本体对象定义（SMT 主板贴片 + FATP 整机组装 + 非结构化维修 SOP + 动力学运维工单）"
+description: "智能手机制造核心业务本体对象定义（SMT/FATP 产线 + 3级BOM + 批次追溯 + 全类型工业知识文档 + 动力学运维工单）"
 
 objects:
   - name: ProductionLine
@@ -197,22 +197,22 @@ objects:
         description: "交付优先级"
 
   - name: SOPDocument
-    display_name: "维修 SOP 与工艺规程文档"
+    display_name: "工业知识与技术文档"
     primary_key: doc_id
     gold_table: "gold.dim_sop_document"
     neo4j_label: "SOPDocument"
-    description: "非结构化设备维修 SOP、工艺排查手册、ECN 变更通知与批次隔离作业指导，作为 Hybrid GraphRAG 的图谱知识锚点。"
+    description: "涵盖设备维修 SOP、OEM 设备说明书、元器件 Datasheet 规格书、ECN 通知、交接班日志与 8D 报告的多类型非结构化知识锚点。"
     properties:
       - name: doc_id
         type: string
-        description: "文档唯一编码，例如 SOP-RF-001、SOP-ECN-088"
+        description: "文档唯一编码，例如 SOP-RF-001、MAN-RF-HELLER1913、DS-IC-PM8550、LOG-SHIFT-20261122-NIGHT"
       - name: title
         type: string
         description: "文档标题"
       - name: doc_type
         type: string
-        enum: ["MAINTENANCE_SOP", "QUALITY_GUIDE", "ECN_BULLETIN", "PROCESS_SPEC"]
-        description: "文档类型"
+        enum: ["MAINTENANCE_SOP", "QUALITY_GUIDE", "ECN_BULLETIN", "PROCESS_SPEC", "EQUIPMENT_MANUAL", "COMPONENT_DATASHEET", "SHIFT_LOG_8D"]
+        description: "文档分类（用于防 RAG 串台的精准过滤）"
       - name: version
         type: string
         description: "文档受控版本号"

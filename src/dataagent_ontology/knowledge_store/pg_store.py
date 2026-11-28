@@ -353,6 +353,63 @@ class PostgresKnowledgeStore:
                 )
                 return _serialize_rows(cur.fetchall())
 
+    def query_equipment_spec(
+        self,
+        machine_id: str | None = None,
+        param_name: str | None = None,
+        alarm_code: str | None = None,
+    ) -> dict[str, Any]:
+        """Query structured OEM equipment operating ranges, alarm thresholds, and spare parts."""
+        clauses: list[str] = []
+        params: list[Any] = []
+        if machine_id:
+            clauses.append("UPPER(machine_id) = UPPER(%s)")
+            params.append(machine_id.strip())
+        if param_name:
+            clauses.append("LOWER(param_name) = LOWER(%s)")
+            params.append(param_name.strip())
+        if alarm_code:
+            clauses.append("UPPER(alarm_code) = UPPER(%s)")
+            params.append(alarm_code.strip())
+        where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        with psycopg.connect(self.settings.postgres_dsn, row_factory=dict_row) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"""
+                    SELECT spec_id, machine_id, param_name, display_name, unit,
+                           normal_min, normal_max, alarm_low, alarm_high,
+                           alarm_code, spare_part_code, spare_part_name, source_doc_id
+                    FROM gold.dim_equipment_spec
+                    {where_sql}
+                    ORDER BY machine_id, param_name
+                    """,
+                    params,
+                )
+                rows = _serialize_rows(cur.fetchall())
+        return {
+            "filter": {"machine_id": machine_id, "param_name": param_name, "alarm_code": alarm_code},
+            "count": len(rows),
+            "specs": rows,
+        }
+
+    def list_knowledge_documents(self, doc_type: str | None = None) -> list[dict[str, Any]]:
+        """List ingested multi-format knowledge documents (SOP, manuals, datasheets, shift logs)."""
+        where_sql = "WHERE doc_type = %s" if doc_type else ""
+        params = [doc_type.strip().upper()] if doc_type else []
+        with psycopg.connect(self.settings.postgres_dsn, row_factory=dict_row) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"""
+                    SELECT doc_id, title, doc_type, version, source_format, summary,
+                           linked_machines, linked_parts, linked_alarms, linked_failure_modes
+                    FROM gold.dim_sop_document
+                    {where_sql}
+                    ORDER BY doc_type, doc_id
+                    """,
+                    params,
+                )
+                return _serialize_rows(cur.fetchall())
+
     def execute_readonly_raw_sql(self, sql: str) -> dict[str, Any]:
         """Execute a strictly read-only SELECT query with 5s timeout (Baseline Text2SQL eval only)."""
         safe_sql = validate_readonly_select_sql(sql)

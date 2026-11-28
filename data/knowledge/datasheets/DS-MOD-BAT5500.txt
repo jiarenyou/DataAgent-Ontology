@@ -1,0 +1,13 @@
+DOC_ID: DS-MOD-BAT5500
+TITLE: 5500mAh 硅碳高密度电池模组（MOD-BAT-5500）安全装配与仓储参数
+DOC_TYPE: COMPONENT_DATASHEET
+LINKED_PARTS: MOD-BAT-5500, PHONE-NOVAX-PRO, PHONE-NOVAX-STD
+LINKED_MACHINES: FATP-L01-DSP01, FATP-L01-FCT01
+
+1. 电气与安全红线
+- 标称电压：3.91 V，充电截止电压：4.50 V，额定容量：5500 mAh。
+- 出厂仓储荷电状态（SOC）：严格控制在 35% - 45%，严禁满电长期存放。
+
+2. FATP 产线装配防护规范
+- 装配环境温度：15°C - 30°C，相对湿度 ≤ 65%RH。
+- 严禁金属工具直接撬动电芯铝塑膜；单颗电芯跌落高度超过 50 cm 必须强制隔离报废，禁止流入整机工单。

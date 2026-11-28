@@ -25,7 +25,7 @@ from evals.runner import _grade_answer
 class TestOntologyAndGuardrails(unittest.TestCase):
     def test_v1_ontology_registry_cross_references(self) -> None:
         reg = load_ontology()
-        self.assertEqual(reg.version, "1.0")
+        self.assertEqual(reg.version, "1.1")
         self.assertEqual(len(reg.objects), 9)
         self.assertIn("MaintenanceTicket", reg.objects)
         self.assertIn("SOPDocument", reg.objects)
@@ -36,6 +36,23 @@ class TestOntologyAndGuardrails(unittest.TestCase):
         self.assertEqual(len(reg.metrics), 4)
         self.assertEqual(len(reg.actions), 2)
         self.assertLessEqual(reg.max_traversal_hops, 3)
+
+    def test_pdf_and_txt_multi_format_knowledge_parsing(self) -> None:
+        from dataagent_ontology.data_pipeline.knowledge_corpus import KNOWLEDGE_DIR, write_knowledge_corpus
+        from dataagent_ontology.data_pipeline.sop_ingest import _parse_document
+
+        written = write_knowledge_corpus(KNOWLEDGE_DIR)
+        self.assertGreaterEqual(len(written), 16)
+        pdf_meta, pdf_chunks = _parse_document(KNOWLEDGE_DIR / "manuals" / "MAN-RF-HELLER1913-QUICKREF.pdf")
+        self.assertEqual(pdf_meta["doc_id"], "MAN-RF-HELLER1913-QUICKREF")
+        self.assertEqual(pdf_meta["doc_type"], "EQUIPMENT_MANUAL")
+        self.assertIn("SMT-L01-RF01", pdf_meta["linked_machines"])
+        self.assertTrue(any("SP-TC-K104" in c["content"] for c in pdf_chunks))
+
+        txt_meta, txt_chunks = _parse_document(KNOWLEDGE_DIR / "datasheets" / "DS-MOD-BAT5500.txt")
+        self.assertEqual(txt_meta["doc_id"], "DS-MOD-BAT5500")
+        self.assertEqual(txt_meta["doc_type"], "COMPONENT_DATASHEET")
+        self.assertTrue(any("5500 mAh" in c["content"] for c in txt_chunks))
 
     def test_sqlglot_readonly_guardrail_blocks_mutations_and_pg_funcs(self) -> None:
         ok_sql = validate_readonly_select_sql("SELECT line_id, COUNT(*) FROM gold.dim_work_order GROUP BY line_id")

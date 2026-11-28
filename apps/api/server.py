@@ -245,6 +245,15 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=400, detail=res["error"])
         return res
 
+    @app.get("/api/specs")
+    def list_equipment_specs(machine_id: str | None = None) -> dict[str, Any]:
+        return get_rt().pg_store.query_equipment_spec(machine_id=machine_id)
+
+    @app.get("/api/knowledge")
+    def list_knowledge_docs(doc_type: str | None = None) -> dict[str, Any]:
+        docs = get_rt().pg_store.list_knowledge_documents(doc_type=doc_type)
+        return {"count": len(docs), "documents": docs}
+
     @app.get("/api/evals")
     def get_eval_results() -> dict[str, Any]:
         for fname in ("phase2_results.json", "phase1_results.json"):
