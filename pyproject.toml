@@ -1,10 +1,11 @@
 [project]
 name = "dataagent-ontology"
-version = "0.3.0"
-description = "Smartphone manufacturing Data + Ontology Agent: root-cause analysis, multi-level BOM impact, lot traceability, Hybrid GraphRAG, Kinetic Actions, and MCP Server."
+version = "1.0.0"
+description = "Smartphone manufacturing Data + Ontology Agent: root-cause analysis, multi-level BOM impact, lot traceability, Hybrid GraphRAG, Kinetic Actions, MCP Server, and Interactive Workbench."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "fastapi>=0.115.0",
     "mcp>=1.2.0",
     "neo4j>=5.25.0",
     "openai>=1.55.0",

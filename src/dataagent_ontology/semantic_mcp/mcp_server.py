@@ -12,24 +12,17 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
-from dataagent_ontology.config import ONTOLOGY_DIR, get_settings
-from dataagent_ontology.knowledge_store.action_store import ActionStore
-from dataagent_ontology.knowledge_store.hybrid_rag import HybridGraphRAGStore
-from dataagent_ontology.knowledge_store.neo4j_store import Neo4jKnowledgeStore
-from dataagent_ontology.knowledge_store.pg_store import PostgresKnowledgeStore
-from dataagent_ontology.ontology_loader import load_ontology
+from dataagent_ontology.config import ONTOLOGY_DIR
+from dataagent_ontology.runtime import AppRuntime
 from dataagent_ontology.semantic_mcp.tools import OntologyToolset
 
 
 def build_mcp_server() -> MCPServer:
-    """Create and configure the MCP v2 server with all 9 governed Ontology tools & 4 resources."""
-    settings = get_settings()
-    ontology = load_ontology()
-    pg_store = PostgresKnowledgeStore(settings, ontology)
-    neo4j_store = Neo4jKnowledgeStore(settings)
-    rag_store = HybridGraphRAGStore(settings, pg_store)
-    action_store = ActionStore(settings, ontology)
-    toolset = OntologyToolset(ontology, pg_store, neo4j_store, rag_store, action_store)
+    """Create and configure the MCP v2 server reusing unified AppRuntime."""
+    rt = AppRuntime.create(ensure_action_tables=True)
+    toolset = OntologyToolset(
+        rt.ontology, rt.pg_store, rt.neo4j_store, rt.rag_store, rt.action_store
+    )
 
     mcp = MCPServer(
         name="dataagent-ontology",

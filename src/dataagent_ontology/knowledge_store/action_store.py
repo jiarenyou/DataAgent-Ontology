@@ -78,10 +78,18 @@ def _serialize(obj: Any) -> Any:
 class ActionStore:
     """Governed two-phase action write-back engine + interaction trace feedback manager."""
 
-    def __init__(self, settings: Settings, ontology: OntologyRegistry) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        ontology: OntologyRegistry,
+        neo4j_driver: Any | None = None,
+        init_tables: bool = True,
+    ) -> None:
         self.settings = settings
         self.ontology = ontology
-        self.ensure_tables()
+        self._neo4j_driver = neo4j_driver
+        if init_tables:
+            self.ensure_tables()
 
     def ensure_tables(self) -> None:
         with psycopg.connect(self.settings.postgres_dsn, autocommit=True) as conn:
@@ -128,6 +136,28 @@ class ActionStore:
                 fm = cur.fetchone()
                 if not fm:
                     return {"error": f"FailureMode '{suspected_failure_mode_id}' not found in gold.dim_failure_mode."}
+
+                # Idempotency guard: prevent duplicate PENDING proposals for same machine + alarm
+                cur.execute(
+                    """
+                    SELECT proposal_id FROM audit.action_proposals
+                    WHERE action_name = 'create_maintenance_ticket'
+                      AND target_id = %s
+                      AND payload_json->>'alarm_code' = %s
+                      AND status = 'PENDING_CONFIRMATION'
+                    LIMIT 1
+                    """,
+                    (machine["machine_id"], alarm["alarm_code"]),
+                )
+                existing = cur.fetchone()
+                if existing:
+                    return {
+                        "proposal_id": existing["proposal_id"],
+                        "status": "PENDING_CONFIRMATION",
+                        "duplicate_prevented": True,
+                        "next_step_command": f"uv run --offline dao approve-action {existing['proposal_id']}",
+                        "note": f"设备 {machine['machine_id']} 的报警 {alarm['alarm_code']} 已有待审维修提案 {existing['proposal_id']}，已自动拦截重复起草。",
+                    }
 
                 proposal_id = f"ACT-MT-{uuid.uuid4().hex[:8].upper()}"
                 payload = {
@@ -199,6 +229,36 @@ class ActionStore:
                 lot = cur.fetchone()
                 if not lot:
                     return {"error": f"MaterialLot '{lot_id}' not found in gold.dim_material_lot."}
+
+                # Idempotency guard 1: already quarantined
+                if lot["iqc_status"] == "QUARANTINE":
+                    return {
+                        "lot_id": lot["lot_id"],
+                        "status": "ALREADY_QUARANTINED",
+                        "duplicate_prevented": True,
+                        "note": f"批次 {lot['lot_id']} 当前已处于 QUARANTINE 隔离状态，无需重复起草隔离提案。",
+                    }
+
+                # Idempotency guard 2: existing PENDING proposal for the same lot
+                cur.execute(
+                    """
+                    SELECT proposal_id FROM audit.action_proposals
+                    WHERE action_name = 'quarantine_material_lot'
+                      AND target_id = %s
+                      AND status = 'PENDING_CONFIRMATION'
+                    LIMIT 1
+                    """,
+                    (lot["lot_id"],),
+                )
+                existing = cur.fetchone()
+                if existing:
+                    return {
+                        "proposal_id": existing["proposal_id"],
+                        "status": "PENDING_CONFIRMATION",
+                        "duplicate_prevented": True,
+                        "next_step_command": f"uv run --offline dao approve-action {existing['proposal_id']}",
+                        "note": f"批次 {lot['lot_id']} 已有待审隔离提案 {existing['proposal_id']}，已自动拦截重复起草。",
+                    }
 
                 # Auto-verify all work orders that consumed this lot
                 cur.execute(
@@ -459,59 +519,57 @@ class ActionStore:
             "reason": reason,
         }
 
-    def _sync_ticket_to_neo4j(self, ticket_id: str, payload: dict[str, Any], approver: str) -> None:
-        driver = GraphDatabase.driver(
+    def _run_neo4j_write(self, cypher: str, **params: Any) -> bool:
+        owns = self._neo4j_driver is None
+        driver = self._neo4j_driver or GraphDatabase.driver(
             self.settings.neo4j_uri,
             auth=(self.settings.neo4j_user, self.settings.neo4j_password),
         )
         try:
             with driver.session() as session:
-                session.run(
-                    """
-                    MATCH (m:Machine {machine_id: $machine_id})
-                    MATCH (f:FailureMode {failure_mode_id: $failure_mode_id})
-                    MERGE (t:MaintenanceTicket {ticket_id: $ticket_id})
-                    SET t.alarm_code  = $alarm_code,
-                        t.priority    = $priority,
-                        t.status      = 'OPEN',
-                        t.approved_by = $approver,
-                        t.created_at  = datetime()
-                    MERGE (t)-[:FOR_MACHINE]->(m)
-                    MERGE (t)-[:TARGETS_FAILURE]->(f)
-                    """,
-                    ticket_id=ticket_id,
-                    machine_id=payload["machine_id"],
-                    failure_mode_id=payload["suspected_failure_mode_id"],
-                    alarm_code=payload["alarm_code"],
-                    priority=payload["priority"],
-                    approver=approver,
-                )
+                session.run(cypher, **params)
+            return True
         finally:
-            driver.close()
+            if owns:
+                driver.close()
+
+    def _sync_ticket_to_neo4j(self, ticket_id: str, payload: dict[str, Any], approver: str) -> None:
+        self._run_neo4j_write(
+            """
+            MATCH (m:Machine {machine_id: $machine_id})
+            MATCH (f:FailureMode {failure_mode_id: $failure_mode_id})
+            MERGE (t:MaintenanceTicket {ticket_id: $ticket_id})
+            SET t.alarm_code  = $alarm_code,
+                t.priority    = $priority,
+                t.status      = 'OPEN',
+                t.approved_by = $approver,
+                t.created_at  = datetime()
+            MERGE (t)-[:FOR_MACHINE]->(m)
+            MERGE (t)-[:TARGETS_FAILURE]->(f)
+            """,
+            ticket_id=ticket_id,
+            machine_id=payload["machine_id"],
+            failure_mode_id=payload["suspected_failure_mode_id"],
+            alarm_code=payload["alarm_code"],
+            priority=payload["priority"],
+            approver=approver,
+        )
 
     def _sync_quarantine_to_neo4j(self, lot_id: str, quarantine_id: str, reason: str) -> None:
-        driver = GraphDatabase.driver(
-            self.settings.neo4j_uri,
-            auth=(self.settings.neo4j_user, self.settings.neo4j_password),
+        self._run_neo4j_write(
+            """
+            MATCH (lot:MaterialLot {lot_id: $lot_id})
+            SET lot.iqc_status    = 'QUARANTINE',
+                lot.quarantine_id = $quarantine_id,
+                lot.quarantine_reason = $reason
+            WITH lot
+            OPTIONAL MATCH (lot)-[sc:SUSPECTED_CAUSE_OF]->(:FailureMode)
+            SET sc.status = 'CONFIRMED'
+            """,
+            lot_id=lot_id,
+            quarantine_id=quarantine_id,
+            reason=reason,
         )
-        try:
-            with driver.session() as session:
-                session.run(
-                    """
-                    MATCH (lot:MaterialLot {lot_id: $lot_id})
-                    SET lot.iqc_status    = 'QUARANTINE',
-                        lot.quarantine_id = $quarantine_id,
-                        lot.quarantine_reason = $reason
-                    WITH lot
-                    OPTIONAL MATCH (lot)-[sc:SUSPECTED_CAUSE_OF]->(:FailureMode)
-                    SET sc.status = 'CONFIRMED'
-                    """,
-                    lot_id=lot_id,
-                    quarantine_id=quarantine_id,
-                    reason=reason,
-                )
-        finally:
-            driver.close()
 
     # ------------------------------------------------------------------
     # Interaction Trace Inspection & Human Feedback Evolution Loop

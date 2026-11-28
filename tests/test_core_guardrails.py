@@ -1,0 +1,98 @@
+"""Offline unit tests covering Ontology integrity, SQL AST guardrails, synthetic pitfalls, and RRF."""
+
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from dataagent_ontology.config import Settings
+from dataagent_ontology.data_pipeline.generator import generate_smartphone_factory_data
+from dataagent_ontology.knowledge_store.hybrid_rag import HybridGraphRAGStore
+from dataagent_ontology.knowledge_store.pg_store import (
+    PostgresKnowledgeStore,
+    validate_readonly_select_sql,
+)
+from dataagent_ontology.ontology_loader import load_ontology
+from evals.runner import _grade_answer
+
+
+class TestOntologyAndGuardrails(unittest.TestCase):
+    def test_v1_ontology_registry_cross_references(self) -> None:
+        reg = load_ontology()
+        self.assertEqual(reg.version, "1.0")
+        self.assertEqual(len(reg.objects), 9)
+        self.assertIn("MaintenanceTicket", reg.objects)
+        self.assertIn("SOPDocument", reg.objects)
+        self.assertIn("MaterialLot", reg.objects)
+        self.assertEqual(len(reg.relations), 17)
+        self.assertIn("FOR_MACHINE", reg.relations)
+        self.assertIn("TARGETS_FAILURE", reg.relations)
+        self.assertEqual(len(reg.metrics), 4)
+        self.assertEqual(len(reg.actions), 2)
+        self.assertLessEqual(reg.max_traversal_hops, 3)
+
+    def test_sqlglot_readonly_guardrail_blocks_mutations_and_pg_funcs(self) -> None:
+        ok_sql = validate_readonly_select_sql("SELECT line_id, COUNT(*) FROM gold.dim_work_order GROUP BY line_id")
+        self.assertIn("SELECT", ok_sql.upper())
+
+        bad_queries = [
+            "DELETE FROM gold.dim_work_order",
+            "DROP TABLE gold.dim_work_order",
+            "UPDATE gold.dim_material_lot SET iqc_status = 'PASS'",
+            "SELECT * INTO temp_copy FROM gold.dim_work_order",
+            "SELECT 1; DROP TABLE gold.dim_work_order",
+            "SELECT pg_sleep(10)",
+            "SELECT pg_read_file('/etc/passwd')",
+        ]
+        for q in bad_queries:
+            with self.assertRaises(ValueError, msg=f"Should have blocked: {q}"):
+                validate_readonly_select_sql(q)
+
+    def test_metric_invalid_date_rejected_before_db(self) -> None:
+        reg = load_ontology()
+        pg = PostgresKnowledgeStore(Settings(), reg)
+        res = pg.query_metric("first_pass_yield", date_from="last-week")
+        self.assertIn("error", res)
+        self.assertIn("YYYY-MM-DD", res["error"])
+
+    def test_generator_is_deterministic_and_contains_pitfalls(self) -> None:
+        ds1 = generate_smartphone_factory_data(seed=20261128)
+        ds2 = generate_smartphone_factory_data(seed=20261128)
+        self.assertEqual(ds1.raw_production_logs, ds2.raw_production_logs)
+        order_types = {w["order_type"] for w in ds1.raw_work_orders}
+        self.assertTrue({"MP", "EVT", "DVT", "REWORK"}.issubset(order_types))
+        self.assertTrue(any(l["lot_id"] == "LOT-PM8550-2611B" for l in ds1.material_lots))
+
+    def test_hybrid_search_calls_embedding_api_only_once(self) -> None:
+        reg = load_ontology()
+        pg = MagicMock(spec=PostgresKnowledgeStore)
+        pg.resolve_part_id.return_value = ("MAT-IC-PM8550", "GOLDEN_ERP")
+        store = HybridGraphRAGStore(Settings(), pg, neo4j_driver=MagicMock())
+        store._embed_query = MagicMock(return_value="[0.1,0.2]")
+        store.vector_search = MagicMock(return_value=[])
+        store._graph_expand_doc_ids = MagicMock(return_value=[])
+        store._fetch_chunks_by_doc_ids = MagicMock(return_value=[])
+
+        store.hybrid_search("回流焊超温处理", entity_id="SMT-L01-RF01")
+        self.assertEqual(store._embed_query.call_count, 1)
+        _, kwargs = store.vector_search.call_args
+        self.assertEqual(kwargs.get("qvec"), "[0.1,0.2]")
+
+    def test_eval_grader_ratio_and_keywords(self) -> None:
+        ok, errs = _grade_answer("SMT-L01 正式良率为 97.24%，料号 PCBA-NOVAX-PRO", ["PCBA-NOVAX-PRO"], 0.9724, 0.002, "ratio")
+        self.assertTrue(ok)
+        self.assertEqual(errs, [])
+
+        bad_ok, bad_errs = _grade_answer("SMT-L01 良率为 96.30%", [], 0.9724, 0.002, "ratio")
+        self.assertFalse(bad_ok)
+        self.assertTrue(any("metric_mismatch" in e for e in bad_errs))
+
+
+if __name__ == "__main__":
+    unittest.main()

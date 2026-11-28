@@ -63,6 +63,15 @@
      }
    }
    ```
+9. **Phase 4：一键启动 FastAPI + 本体子图可视化前端工作台（`v1.0`）**：
+   ```bash
+   uv run --offline dao serve --host 127.0.0.1 --port 8000
+   # 浏览器访问 http://127.0.0.1:8000
+   ```
+10. **运行离线单元测试（校验本体一致性、SQL AST 护栏与 RRF 去重）**：
+    ```bash
+    uv run --offline python -m unittest discover -s tests -v
+    ```
 
 ## 实测评测对比（`glm-4-plus` + `embedding-3`）
 

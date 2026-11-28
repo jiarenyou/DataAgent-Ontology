@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DataAgent-Ontology · 智能手机制造本体工作台</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- Top Engineering Header -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">DO</span>
+      <div>
+        <div class="brand-title">DataAgent-Ontology <span class="ver-pill">v1.0</span></div>
+        <div class="brand-sub">智能手机制造（SMT + FATP）数据与业务本体控制台</div>
+      </div>
+    </div>
+    <div class="topbar-meta">
+      <span id="meta-model" class="meta-chip">模型加载中...</span>
+      <span id="meta-ontology" class="meta-chip">本体加载中...</span>
+      <button id="btn-refresh-all" class="btn-ghost" title="刷新双库实时状态">↻ 刷新状态</button>
+    </div>
+  </header>
+
+  <!-- Governed KPI Telemetry Strip -->
+  <section class="kpi-strip">
+    <div class="kpi-card">
+      <div class="kpi-label">SMT-L01 正式一次良率 (FPY)</div>
+      <div class="kpi-row">
+        <span id="kpi-smt-fpy" class="kpi-val">--</span>
+        <span id="kpi-smt-fpy-diff" class="kpi-badge badge-green">已剔除 EVT/返工</span>
+      </div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">SMT-L01 设备综合效率 (OEE)</div>
+      <div class="kpi-row">
+        <span id="kpi-smt-oee" class="kpi-val">--</span>
+        <span class="kpi-badge badge-blue">剔除计划保养/换线</span>
+      </div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">回流焊 RF-01 非计划停机</div>
+      <div class="kpi-row">
+        <span id="kpi-rf-down" class="kpi-val">--</span>
+        <span class="kpi-badge badge-amber">UNPLANNED_FAULT</span>
+      </div>
+    </div>
+    <div class="kpi-card kpi-clickable" data-jump-tab="actions">
+      <div class="kpi-label">受控 Action 写回队列</div>
+      <div class="kpi-row">
+        <span id="kpi-actions" class="kpi-val">--</span>
+        <span id="kpi-actions-badge" class="kpi-badge badge-amber">人工审批闭环</span>
+      </div>
+    </div>
+    <div class="kpi-card kpi-clickable" data-jump-tab="evals">
+      <div class="kpi-label">Phase 2 评测对比 (20 题)</div>
+      <div class="kpi-row">
+        <span id="kpi-eval-score" class="kpi-val">--</span>
+        <span id="kpi-eval-sub" class="kpi-badge badge-green">Ontology+GraphRAG</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Dual-Pane Workbench -->
+  <main class="workspace">
+    <!-- Left Pane: Governed Agent Chat -->
+    <section class="pane pane-chat">
+      <div class="pane-header">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span class="pane-title">智能问数与根因推理</span>
+          <button id="btn-new-chat" class="btn-small" title="清空当前多轮上下文">＋ 新建对话</button>
+        </div>
+        <div class="mode-switch" role="tablist">
+          <button class="mode-btn active" data-mode="ontology">本体 + GraphRAG</button>
+          <button class="mode-btn" data-mode="baseline">裸表 Text2SQL</button>
+          <button class="mode-btn" data-mode="vector_rag">纯 Vector RAG</button>
+        </div>
+      </div>
+
+      <!-- Preset Smartphone Manufacturing Scenarios -->
+      <div class="preset-bar">
+        <button class="preset-chip" data-q="请查询 SMT-L01 产线在统计周期内的正式一次良率（FPY）和 OEE 分别是多少？">查 SMT 正式良率与 OEE（口径坑）</button>
+        <button class="preset-chip" data-q="如果车间老编码 MES-PM8550-V1 芯片断供，会波及哪些正在进行中的量产工单？有没有获批二供替代料和可用批次？">老编码断供 3 级 BOM + 二供</button>
+        <button class="preset-chip" data-q="FATP-L01 产线 2026-11-26 白班一次良率是多少？结合 FCT 排查 SOP 说明电流阈值，并核查 WO-202611-108 关联的异常来料批次。">跨模态：FCT 良率 + SOP + 批次</button>
+        <button class="preset-chip" data-q="请核查回流焊 SMT-L01-RF01 的 ALM-TEMP-05 报警与维修 SOP，帮我起草一份 P0 维修派工单提案。">起草受控 Action 维修派工单</button>
+      </div>
+
+      <div id="chat-messages" class="chat-messages">
+        <div class="msg msg-assistant">
+          <div class="msg-meta">DataAgent-Ontology · 就绪</div>
+          <div class="msg-body">
+            欢迎进入智能手机制造业务本体工作台。你可以直接点击上方高频场景，或在下方输入问题：
+            <ul>
+              <li>切换顶部模式可实时对比 <strong>本体 + Hybrid GraphRAG</strong> vs <strong>裸表 Text2SQL</strong> vs <strong>纯 Vector RAG</strong>；</li>
+              <li>每次提问后，右侧图谱会自动<strong>高亮本次推理命中的本体节点与路径</strong>；</li>
+              <li>请求生成维修派工单或隔离异常批次时，会生成<strong>待审批卡片</strong>，点击批准后实时双写 PostgreSQL 与 Neo4j。</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <form id="chat-form" class="chat-input-bar">
+        <input
+          id="chat-input"
+          type="text"
+          placeholder="输入制造问题，例如：正向追溯 LOT-PM8550-2611B 波及了哪些在制工单？"
+          autocomplete="off"
+        />
+        <button id="chat-submit" type="submit" class="btn-primary">发送推理</button>
+      </form>
+    </section>
+
+    <!-- Right Pane: 4-Tab Ontology Explorer -->
+    <section class="pane pane-right">
+      <div class="tabs-bar">
+        <button class="tab-btn active" data-tab="graph">本体知识图谱</button>
+        <button class="tab-btn" data-tab="actions">受控 Action 审批台 <span id="tab-action-count" class="count-pill">0</span></button>
+        <button class="tab-btn" data-tab="evals">EDD 评测看板</button>
+        <button class="tab-btn" data-tab="traces">Trace 与纠偏</button>
+      </div>
+
+      <!-- TAB 1: Live Neo4j Ontology Graph -->
+      <div id="tab-graph" class="tab-panel active">
+        <div class="graph-toolbar">
+          <div id="graph-filters" class="filter-pills"></div>
+          <div class="graph-controls">
+            <input id="graph-search" type="text" class="graph-search-input" placeholder="定位节点 ID..." />
+            <button id="btn-only-highlight" class="btn-small" disabled>仅看命中子图</button>
+            <button id="btn-reset-view" class="btn-small">重置视角</button>
+          </div>
+        </div>
+        <div id="graph-stage" class="graph-stage">
+          <svg id="ontology-svg" width="100%" height="100%"></svg>
+          <div id="graph-legend" class="graph-hint">滚轮缩放 · 拖拽画布或节点 · 点击节点查看实时属性</div>
+        </div>
+        <div id="node-inspector" class="node-inspector">
+          <div class="inspector-empty">点击图谱中任意节点，查看其在 Neo4j 中的实时属性（例如审批后 <code>LOT-PM8550-2611B</code> 状态变为 <code>QUARANTINE</code>）。</div>
+        </div>
+      </div>
+
+      <!-- TAB 2: Kinetic Actions Approval Queue -->
+      <div id="tab-actions" class="tab-panel">
+        <div class="panel-scroll">
+          <div class="section-head">
+            <div>
+              <h3>Palantir 风格两阶段受控写回队列</h3>
+              <p class="muted">Agent 仅能起草提案（PENDING_CONFIRMATION），经工程师点击审批后才执行 PostgreSQL 业务表 + Neo4j 本体节点原子双写。</p>
+            </div>
+            <button id="btn-reload-actions" class="btn-small">刷新队列</button>
+          </div>
+          <div id="actions-list" class="stack-list"></div>
+        </div>
+      </div>
+
+      <!-- TAB 3: EDD Benchmark Dashboard -->
+      <div id="tab-evals" class="tab-panel">
+        <div class="panel-scroll">
+          <div class="section-head">
+            <div>
+              <h3>Phase 2 (v0.2) 三方量化评测对比</h3>
+              <p id="eval-meta" class="muted">加载评测数据中...</p>
+            </div>
+          </div>
+          <div id="eval-bars" class="eval-bars"></div>
+          <div id="eval-table-wrap" class="table-wrap"></div>
+        </div>
+      </div>
+
+      <!-- TAB 4: Interaction Traces & Human Feedback -->
+      <div id="tab-traces" class="tab-panel">
+        <div class="panel-scroll">
+          <div class="section-head">
+            <div>
+              <h3>交互审计日志（audit.interaction_trace）与本体纠偏</h3>
+              <p class="muted">记录每次问数的工具链与延迟，工程师可在线批注纠偏意见，用于持续迭代 YAML 本体口径与评测题集。</p>
+            </div>
+            <button id="btn-reload-traces" class="btn-small">刷新 Trace</button>
+          </div>
+          <div id="traces-list" class="stack-list"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" aria-live="polite"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

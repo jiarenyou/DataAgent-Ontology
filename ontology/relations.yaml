@@ -1,5 +1,5 @@
-version: "0.2"
-description: "智能手机制造本体边关系与受限跳数图遍历契约（强制 2-3 跳以内，含 SOP 知识锚定边）"
+version: "1.0"
+description: "智能手机制造本体边关系与受限跳数图遍历契约（强制 2-3 跳以内，含 SOP 知识锚定边与动力学维修单边）"
 
 max_traversal_hops: 3
 
@@ -159,3 +159,15 @@ relations:
       - name: scope
         type: string
         description: "管控范围说明"
+
+  - name: FOR_MACHINE
+    from_object: MaintenanceTicket
+    to_object: Machine
+    description: "经审批生成的受控维修派工单指向的目标故障设备"
+    properties: []
+
+  - name: TARGETS_FAILURE
+    from_object: MaintenanceTicket
+    to_object: FailureMode
+    description: "维修派工单对应的目标排查故障模式"
+    properties: []

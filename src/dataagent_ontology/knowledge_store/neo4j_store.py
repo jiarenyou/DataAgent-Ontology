@@ -19,6 +19,11 @@ class Neo4jKnowledgeStore:
             auth=(settings.neo4j_user, settings.neo4j_password),
         )
 
+    @property
+    def driver(self):
+        """Expose underlying Neo4j driver for sharing across runtime stores."""
+        return self._driver
+
     def close(self) -> None:
         self._driver.close()
 
@@ -424,3 +429,76 @@ class Neo4jKnowledgeStore:
             "filter": {"work_order_id": work_order_id, "machine_id": machine_id},
             "consumed_lots": rows,
         }
+
+    def get_full_graph(self) -> dict[str, Any]:
+        """Export the live Neo4j Ontology Graph (all nodes + edges) for the Phase 4 Workbench UI."""
+        pk_fields = (
+            "line_id",
+            "machine_id",
+            "alarm_code",
+            "failure_mode_id",
+            "part_id",
+            "lot_id",
+            "work_order_id",
+            "doc_id",
+            "ticket_id",
+        )
+        name_fields = (
+            "line_name",
+            "machine_name",
+            "alarm_name",
+            "failure_name",
+            "part_name",
+            "title",
+            "supplier_name",
+            "product_part_id",
+            "priority",
+        )
+
+        nodes: list[dict[str, Any]] = []
+        elem_to_biz_id: dict[str, str] = {}
+        edges: list[dict[str, Any]] = []
+
+        with self._driver.session() as session:
+            for rec in session.run("MATCH (n) RETURN elementId(n) AS eid, labels(n) AS labels, properties(n) AS props"):
+                props = {}
+                for k, v in dict(rec["props"]).items():
+                    props[k] = v.isoformat() if hasattr(v, "isoformat") else v
+                label = rec["labels"][0] if rec["labels"] else "Entity"
+                biz_id = next((str(props[f]) for f in pk_fields if f in props and props[f]), rec["eid"])
+                display = next((str(props[f]) for f in name_fields if f in props and props[f]), biz_id)
+                elem_to_biz_id[rec["eid"]] = biz_id
+                nodes.append(
+                    {
+                        "id": biz_id,
+                        "label": label,
+                        "display": display,
+                        "properties": props,
+                    }
+                )
+
+            for idx, rec in enumerate(
+                session.run(
+                    "MATCH (a)-[r]->(b) "
+                    "RETURN elementId(a) AS src, elementId(b) AS dst, type(r) AS rtype, properties(r) AS props"
+                )
+            ):
+                src_id = elem_to_biz_id.get(rec["src"])
+                dst_id = elem_to_biz_id.get(rec["dst"])
+                if not src_id or not dst_id:
+                    continue
+                rprops = {
+                    k: (v.isoformat() if hasattr(v, "isoformat") else v)
+                    for k, v in dict(rec["props"]).items()
+                }
+                edges.append(
+                    {
+                        "id": f"e-{idx}",
+                        "source": src_id,
+                        "target": dst_id,
+                        "type": rec["rtype"],
+                        "properties": rprops,
+                    }
+                )
+
+        return {"nodes": nodes, "edges": edges}

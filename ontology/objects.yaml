@@ -1,6 +1,6 @@
-version: "0.2"
+version: "1.0"
 domain: "smartphone_manufacturing"
-description: "智能手机制造核心业务本体对象定义（SMT 主板贴片 + FATP 整机组装 + 非结构化维修 SOP 知识锚点）"
+description: "智能手机制造核心业务本体对象定义（SMT 主板贴片 + FATP 整机组装 + 非结构化维修 SOP + 动力学运维工单）"
 
 objects:
   - name: ProductionLine
@@ -219,3 +219,28 @@ objects:
       - name: summary
         type: string
         description: "核心处置摘要"
+
+  - name: MaintenanceTicket
+    display_name: "受控维修派工单"
+    primary_key: ticket_id
+    gold_table: "gold.ops_maintenance_tickets"
+    neo4j_label: "MaintenanceTicket"
+    description: "经人类审批后由 Kinetic Action 原子写回生成的设备维修派工单，与目标设备和故障模式形成运维闭环。"
+    properties:
+      - name: ticket_id
+        type: string
+        description: "维修派工单唯一编号，例如 TKT-20261128-A1579B"
+      - name: alarm_code
+        type: string
+        description: "触发该派工单的报警码"
+      - name: priority
+        type: string
+        enum: ["P0", "P1", "P2"]
+        description: "维修优先级"
+      - name: status
+        type: string
+        enum: ["OPEN", "IN_PROGRESS", "CLOSED"]
+        description: "派工单状态"
+      - name: approved_by
+        type: string
+        description: "审批放行的工程师"

@@ -303,6 +303,22 @@ def start_mcp() -> None:
     run_mcp_server()
 
 
+@app.command("serve")
+def serve(
+    host: str = typer.Option("127.0.0.1", "--host", help="Bind host"),
+    port: int = typer.Option(8000, "--port", "-p", help="Bind port"),
+) -> None:
+    """Start the Phase 4 FastAPI + Interactive Ontology Workbench Web UI."""
+    import uvicorn
+
+    if str(PROJECT_ROOT) not in sys.path:
+        sys.path.insert(0, str(PROJECT_ROOT))
+    console.print(
+        f"[bold green]Starting DataAgent-Ontology Workbench at http://{host}:{port}[/bold green]"
+    )
+    uvicorn.run("apps.api.server:app", host=host, port=port, reload=False)
+
+
 @app.command("eval")
 def run_eval(
     phase: int = typer.Option(2, "--phase", "-p", help="Benchmark phase: 1 (10 cases) | 2 (20 cases, 3-way)"),

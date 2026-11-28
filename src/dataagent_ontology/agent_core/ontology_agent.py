@@ -68,13 +68,26 @@ class OntologyAgent:
             timeout=60.0,
         )
 
-    def ask(self, question: str, session_id: str | None = None, log_trace: bool = True) -> AgentResponse:
+    def ask(
+        self,
+        question: str,
+        session_id: str | None = None,
+        log_trace: bool = True,
+        history: list[dict[str, str]] | None = None,
+    ) -> AgentResponse:
         t0 = time.perf_counter()
         sid = session_id or str(uuid.uuid4())[:8]
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": question},
         ]
+        # Inject recent multi-turn conversation history (capped to last 6 messages)
+        if history:
+            for item in history[-6:]:
+                role = item.get("role")
+                content = (item.get("content") or "").strip()
+                if role in ("user", "assistant") and content:
+                    messages.append({"role": role, "content": content[:2000]})
+        messages.append({"role": "user", "content": question})
         tools = self.toolset.openai_tool_schemas()
         recorded_calls: list[dict[str, Any]] = []
         final_answer = ""

@@ -1,0 +1,270 @@
+"""FastAPI Backend serving REST APIs and the Phase 4 Interactive Ontology Workbench UI.
+
+Uses FastAPI lifespan with singleton AppRuntime (shared Neo4j Driver, single YAML parse,
+no per-request DDL), multi-turn conversation support, and health checks.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+import psycopg
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from dataagent_ontology.agent_core.baseline_text2sql import BaselineText2SQLAgent
+from dataagent_ontology.agent_core.baseline_vector_rag import BaselineVectorRAGAgent
+from dataagent_ontology.agent_core.ontology_agent import OntologyAgent
+from dataagent_ontology.config import PROJECT_ROOT
+from dataagent_ontology.runtime import AppRuntime
+
+WEB_DIR = PROJECT_ROOT / "apps" / "web"
+EVAL_RESULTS_DIR = PROJECT_ROOT / "evals" / "results"
+_PROPOSAL_ID_RE = re.compile(r"\bACT-(?:MT|LQ)-[A-Z0-9]{8}\b")
+
+_FAVICON_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
+    '<rect width="32" height="32" rx="6" fill="#0F172A"/>'
+    '<text x="16" y="21" text-anchor="middle" font-family="monospace" '
+    'font-size="13" font-weight="700" fill="#FFFFFF">DO</text></svg>'
+)
+
+
+class ChatTurn(BaseModel):
+    role: str = Field(pattern="^(user|assistant)$")
+    content: str
+
+
+class AskRequest(BaseModel):
+    question: str = Field(min_length=1)
+    mode: str = Field(default="ontology", pattern="^(ontology|baseline|vector_rag)$")
+    history: list[ChatTurn] = Field(default_factory=list)
+
+
+class ApproveRequest(BaseModel):
+    approver: str = "engineer"
+    note: str = "Approved via Ontology Workbench UI"
+
+
+class RejectRequest(BaseModel):
+    reviewer: str = "engineer"
+    reason: str = Field(min_length=1)
+
+
+class FeedbackRequest(BaseModel):
+    feedback: str = Field(min_length=1)
+
+
+def create_app() -> FastAPI:
+    runtime_box: dict[str, AppRuntime] = {}
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        rt = AppRuntime.create(ensure_action_tables=True)
+        runtime_box["rt"] = rt
+        try:
+            yield
+        finally:
+            rt.close()
+            runtime_box.clear()
+
+    def get_rt() -> AppRuntime:
+        if "rt" not in runtime_box:
+            runtime_box["rt"] = AppRuntime.create(ensure_action_tables=True)
+        return runtime_box["rt"]
+
+    app = FastAPI(
+        title="DataAgent-Ontology Workbench API",
+        version="1.0.0",
+        description="Smartphone Manufacturing Data + Ontology + Hybrid GraphRAG + Kinetic Actions",
+        lifespan=lifespan,
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://127.0.0.1:8000", "http://localhost:8000"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    if WEB_DIR.exists():
+        app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
+
+    @app.get("/", include_in_schema=False)
+    def serve_index() -> FileResponse:
+        index_path: Path = WEB_DIR / "index.html"
+        if not index_path.exists():
+            raise HTTPException(status_code=404, detail="Workbench frontend not found.")
+        return FileResponse(index_path)
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    def serve_favicon() -> Response:
+        return Response(content=_FAVICON_SVG, media_type="image/svg+xml")
+
+    @app.get("/api/health")
+    def health_check() -> dict[str, Any]:
+        rt = get_rt()
+        pg_ok = False
+        neo_ok = False
+        try:
+            with psycopg.connect(rt.settings.postgres_dsn) as conn:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT 1")
+                    pg_ok = cur.fetchone()[0] == 1
+        except Exception:  # noqa: BLE001
+            pg_ok = False
+        try:
+            with rt.neo4j_store.driver.session() as s:
+                neo_ok = s.run("RETURN 1 AS ok").single()["ok"] == 1
+        except Exception:  # noqa: BLE001
+            neo_ok = False
+        return {
+            "status": "ok" if (pg_ok and neo_ok) else "degraded",
+            "postgres": pg_ok,
+            "neo4j": neo_ok,
+            "ontology_version": rt.ontology.version,
+        }
+
+    @app.get("/api/overview")
+    def get_overview() -> dict[str, Any]:
+        rt = get_rt()
+        smt_fpy = rt.pg_store.query_metric("first_pass_yield", filters={"line_id": "SMT-L01"})
+        fatp_fpy = rt.pg_store.query_metric("first_pass_yield", filters={"line_id": "FATP-L01"})
+        smt_oee = rt.pg_store.query_metric("oee", filters={"line_id": "SMT-L01"})
+        rf_down = rt.pg_store.query_metric("unplanned_downtime_hours", filters={"machine_id": "SMT-L01-RF01"})
+
+        with psycopg.connect(rt.settings.postgres_dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT ROUND(SUM(first_pass_qty)::numeric / NULLIF(SUM(input_qty), 0), 4)::float "
+                    "FROM gold.fact_production_daily WHERE line_id = 'SMT-L01'"
+                )
+                smt_fpy_naive = cur.fetchone()[0]
+
+        proposals = rt.action_store.list_proposals(limit=100)
+        pending_cnt = sum(1 for p in proposals if p["status"] == "PENDING_CONFIRMATION")
+        executed_cnt = sum(1 for p in proposals if p["status"] == "EXECUTED")
+
+        return {
+            "domain": rt.ontology.domain,
+            "ontology_version": rt.ontology.version,
+            "model": rt.settings.llm_model,
+            "embedding_model": rt.settings.embedding_model,
+            "counts": {
+                "objects": len(rt.ontology.objects),
+                "relations": len(rt.ontology.relations),
+                "metrics": len(rt.ontology.metrics),
+                "actions": len(rt.ontology.actions),
+                "pending_actions": pending_cnt,
+                "executed_actions": executed_cnt,
+            },
+            "kpis": {
+                "smt_fpy_governed": smt_fpy["rows"][0]["first_pass_yield"] if smt_fpy.get("rows") else None,
+                "smt_fpy_naive": smt_fpy_naive,
+                "fatp_fpy_governed": fatp_fpy["rows"][0]["first_pass_yield"] if fatp_fpy.get("rows") else None,
+                "smt_oee_governed": smt_oee["rows"][0]["oee"] if smt_oee.get("rows") else None,
+                "rf01_unplanned_downtime_hours": (
+                    rf_down["rows"][0]["unplanned_downtime_hours"] if rf_down.get("rows") else None
+                ),
+            },
+            "metrics_schema": {
+                k: {
+                    "display_name": m.display_name,
+                    "unit": m.unit,
+                    "mandatory_filters": m.mandatory_filters,
+                    "pitfall_note": m.pitfall_note,
+                }
+                for k, m in rt.ontology.metrics.items()
+            },
+        }
+
+    @app.get("/api/graph")
+    def get_graph() -> dict[str, Any]:
+        return get_rt().neo4j_store.get_full_graph()
+
+    @app.post("/api/ask")
+    def ask_agent(req: AskRequest) -> dict[str, Any]:
+        rt = get_rt()
+        if req.mode == "baseline":
+            agent = BaselineText2SQLAgent(rt.settings, rt.pg_store)
+            resp = agent.ask(req.question)
+        elif req.mode == "vector_rag":
+            agent = BaselineVectorRAGAgent(rt.settings, rt.pg_store, rt.rag_store)
+            resp = agent.ask(req.question)
+        else:
+            agent = OntologyAgent(
+                rt.settings, rt.ontology, rt.pg_store, rt.neo4j_store, rt.rag_store, rt.action_store
+            )
+            history_dicts = [t.model_dump() for t in req.history]
+            resp = agent.ask(req.question, history=history_dicts)
+
+        graph_data = rt.neo4j_store.get_full_graph()
+        corpus_text = resp.answer + "\n" + json.dumps(resp.tool_calls, ensure_ascii=False, default=str)
+        corpus_upper = corpus_text.upper()
+        highlighted_node_ids = [
+            n["id"] for n in graph_data["nodes"] if n["id"].upper() in corpus_upper
+        ]
+
+        proposal_ids = sorted(set(_PROPOSAL_ID_RE.findall(corpus_upper)))
+        proposals_by_id = {p["proposal_id"]: p for p in rt.action_store.list_proposals(limit=50)}
+        drafted_proposals = [proposals_by_id[pid] for pid in proposal_ids if pid in proposals_by_id]
+
+        return {
+            "mode": resp.mode,
+            "question": resp.question,
+            "answer": resp.answer,
+            "latency_ms": resp.latency_ms,
+            "tool_calls": resp.tool_calls,
+            "highlighted_node_ids": highlighted_node_ids,
+            "drafted_proposals": drafted_proposals,
+        }
+
+    @app.get("/api/actions")
+    def list_actions(status: str | None = None, limit: int = 30) -> dict[str, Any]:
+        return {"proposals": get_rt().action_store.list_proposals(status=status, limit=limit)}
+
+    @app.post("/api/actions/{proposal_id}/approve")
+    def approve_action(proposal_id: str, req: ApproveRequest) -> dict[str, Any]:
+        res = get_rt().action_store.approve_proposal(proposal_id, approver=req.approver, note=req.note)
+        if "error" in res:
+            raise HTTPException(status_code=400, detail=res["error"])
+        return res
+
+    @app.post("/api/actions/{proposal_id}/reject")
+    def reject_action(proposal_id: str, req: RejectRequest) -> dict[str, Any]:
+        res = get_rt().action_store.reject_proposal(proposal_id, reason=req.reason, reviewer=req.reviewer)
+        if "error" in res:
+            raise HTTPException(status_code=400, detail=res["error"])
+        return res
+
+    @app.get("/api/evals")
+    def get_eval_results() -> dict[str, Any]:
+        for fname in ("phase2_results.json", "phase1_results.json"):
+            p = EVAL_RESULTS_DIR / fname
+            if p.exists():
+                return json.loads(p.read_text(encoding="utf-8"))
+        return {"total_cases": 0, "cases": []}
+
+    @app.get("/api/traces")
+    def get_traces(limit: int = 20, mode: str | None = None) -> dict[str, Any]:
+        return {"traces": get_rt().action_store.list_traces(limit=limit, mode=mode)}
+
+    @app.post("/api/traces/{trace_id}/feedback")
+    def submit_feedback(trace_id: int, req: FeedbackRequest) -> dict[str, Any]:
+        res = get_rt().action_store.add_trace_feedback(trace_id, req.feedback)
+        if "error" in res:
+            raise HTTPException(status_code=404, detail=res["error"])
+        return res
+
+    return app
+
+
+app = create_app()

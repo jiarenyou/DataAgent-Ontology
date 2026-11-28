@@ -15,6 +15,7 @@ from dataagent_ontology.config import Settings
 from dataagent_ontology.ontology_loader import OntologyRegistry
 
 _SAFE_IDENT_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _FORBIDDEN_SQL_NODES = (
     exp.Insert,
     exp.Update,
@@ -24,11 +25,25 @@ _FORBIDDEN_SQL_NODES = (
     exp.Create,
     exp.TruncateTable,
     exp.Command,
+    exp.Into,
+)
+_FORBIDDEN_PG_FUNCS = frozenset(
+    {
+        "pg_sleep",
+        "pg_read_file",
+        "pg_read_binary_file",
+        "pg_ls_dir",
+        "pg_terminate_backend",
+        "pg_cancel_backend",
+        "lo_import",
+        "lo_export",
+        "dblink",
+    }
 )
 
 
 def validate_readonly_select_sql(sql: str) -> str:
-    """Validate SQL via sqlglot AST: strictly single read-only SELECT statement."""
+    """Validate SQL via sqlglot AST: strictly single read-only SELECT without dangerous PG functions."""
     parsed = sqlglot.parse(sql, read="postgres")
     if len(parsed) != 1 or parsed[0] is None:
         raise ValueError("Only a single SELECT statement is permitted.")
@@ -38,6 +53,12 @@ def validate_readonly_select_sql(sql: str) -> str:
     for forbidden in _FORBIDDEN_SQL_NODES:
         if tree.find(forbidden) is not None:
             raise ValueError(f"Forbidden SQL operation detected: {forbidden.__name__}")
+    for fn in tree.find_all(exp.Anonymous):
+        if fn.name.lower() in _FORBIDDEN_PG_FUNCS:
+            raise ValueError(f"Forbidden PostgreSQL function detected: {fn.name}")
+    for fn in tree.find_all(exp.Func):
+        if fn.sql_name().lower() in _FORBIDDEN_PG_FUNCS:
+            raise ValueError(f"Forbidden PostgreSQL function detected: {fn.sql_name()}")
     return tree.sql(dialect="postgres")
 
 
@@ -253,9 +274,13 @@ class PostgresKnowledgeStore:
                 params.append(val)
 
         if date_from:
+            if not _ISO_DATE_RE.match(date_from):
+                return {"error": f"Invalid date_from '{date_from}'. Expected YYYY-MM-DD format."}
             where_clauses.append("prod_date >= %s")
             params.append(date_from)
         if date_to:
+            if not _ISO_DATE_RE.match(date_to):
+                return {"error": f"Invalid date_to '{date_to}'. Expected YYYY-MM-DD format."}
             where_clauses.append("prod_date <= %s")
             params.append(date_to)
 
@@ -329,11 +354,12 @@ class PostgresKnowledgeStore:
                 return _serialize_rows(cur.fetchall())
 
     def execute_readonly_raw_sql(self, sql: str) -> dict[str, Any]:
-        """Execute a strictly read-only SELECT query (used ONLY by Baseline Text2SQL eval)."""
+        """Execute a strictly read-only SELECT query with 5s timeout (Baseline Text2SQL eval only)."""
         safe_sql = validate_readonly_select_sql(sql)
         with psycopg.connect(self.settings.postgres_dsn, row_factory=dict_row) as conn:
             conn.read_only = True
             with conn.cursor() as cur:
+                cur.execute("SET LOCAL statement_timeout = '5000ms'")
                 cur.execute(safe_sql)
                 rows = _serialize_rows(cur.fetchmany(100))
         return {"sql": safe_sql, "row_count": len(rows), "rows": rows}

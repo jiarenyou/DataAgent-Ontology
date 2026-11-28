@@ -29,7 +29,12 @@ def _format_pgvector(vec: list[float]) -> str:
 class HybridGraphRAGStore:
     """Combines pgvector semantic recall with Neo4j bounded 1-2 hop SOP graph recall via RRF."""
 
-    def __init__(self, settings: Settings, pg_store: PostgresKnowledgeStore) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        pg_store: PostgresKnowledgeStore,
+        neo4j_driver: Any | None = None,
+    ) -> None:
         self.settings = settings
         self.pg = pg_store
         self._embed_client = OpenAI(
@@ -37,13 +42,15 @@ class HybridGraphRAGStore:
             base_url=settings.llm_base_url,
             timeout=60.0,
         )
-        self._neo4j = GraphDatabase.driver(
+        self._owns_driver = neo4j_driver is None
+        self._neo4j = neo4j_driver or GraphDatabase.driver(
             settings.neo4j_uri,
             auth=(settings.neo4j_user, settings.neo4j_password),
         )
 
     def close(self) -> None:
-        self._neo4j.close()
+        if self._owns_driver:
+            self._neo4j.close()
 
     def _embed_query(self, text: str) -> str:
         resp = self._embed_client.embeddings.create(
@@ -53,9 +60,9 @@ class HybridGraphRAGStore:
         )
         return _format_pgvector(resp.data[0].embedding)
 
-    def vector_search(self, query: str, top_k: int = 5) -> list[dict[str, Any]]:
-        """Pure pgvector cosine similarity search over gold.sop_chunks."""
-        qvec = self._embed_query(query)
+    def vector_search(self, query: str, top_k: int = 5, qvec: str | None = None) -> list[dict[str, Any]]:
+        """Pure pgvector cosine similarity search over gold.sop_chunks (reuses qvec when provided)."""
+        vec_literal = qvec or self._embed_query(query)
         with psycopg.connect(self.settings.postgres_dsn, row_factory=dict_row) as conn:
             with conn.cursor() as cur:
                 cur.execute(
@@ -75,7 +82,7 @@ class HybridGraphRAGStore:
                     ORDER BY embedding <=> %s::vector ASC
                     LIMIT %s
                     """,
-                    (qvec, qvec, top_k),
+                    (vec_literal, vec_literal, top_k),
                 )
                 return [dict(r) for r in cur.fetchall()]
 
@@ -162,8 +169,8 @@ class HybridGraphRAGStore:
             elif token.upper() not in resolved_seeds:
                 resolved_seeds.append(token.upper())
 
-        # Channel 1: Vector Recall
-        vec_hits = self.vector_search(query, top_k=max(top_k * 2, 8))
+        # Channel 1: Vector Recall (reuses qvec -> strictly 1 embedding API call per hybrid search!)
+        vec_hits = self.vector_search(query, top_k=max(top_k * 2, 8), qvec=qvec)
 
         # Channel 2: Ontology Graph 2-Hop Recall
         graph_docs = self._graph_expand_doc_ids(resolved_seeds)
