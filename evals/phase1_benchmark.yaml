@@ -1,0 +1,101 @@
+version: "0.1"
+description: "Phase 1 智能手机制造 10 题评测基准（覆盖指标口径坑、主数据编码冲突、报警根因、3级BOM传导与批次双向追溯）"
+
+cases:
+  - id: Q01
+    category: "指标口径坑 (FPY)"
+    question: "请查询 SMT-L01 产线在统计周期内的正式一次良率（FPY）是多少？"
+    check_metric:
+      metric_name: first_pass_yield
+      filters: { line_id: "SMT-L01" }
+      tolerance: 0.002
+    required_keywords: []
+
+  - id: Q02
+    category: "指标口径坑 (OEE)"
+    question: "请查询 SMT-L01 产线整体的设备综合效率（OEE）是多少？"
+    check_metric:
+      metric_name: oee
+      filters: { line_id: "SMT-L01" }
+      tolerance: 0.005
+    required_keywords: []
+
+  - id: Q03
+    category: "指标口径坑 (MTBF/停机)"
+    question: "回流焊炉 SMT-L01-RF01 在统计周期内的非计划停机总工时是多少小时？"
+    check_metric:
+      metric_name: unplanned_downtime_hours
+      filters: { machine_id: "SMT-L01-RF01" }
+      tolerance: 0.05
+    required_keywords: []
+
+  - id: Q04
+    category: "主数据消歧 + FPY"
+    question: "老系统料号 MB-PRO-V2 对应的黄金标准料号是什么？它在统计周期内的正式量产一次良率（FPY）是多少？"
+    check_metric:
+      metric_name: first_pass_yield
+      filters: { product_part_id: "PCBA-NOVAX-PRO" }
+      tolerance: 0.002
+    required_keywords:
+      - "PCBA-NOVAX-PRO"
+
+  - id: Q05
+    category: "报警根因图谱"
+    question: "回流焊炉 SMT-L01-RF01 触发的 ALM-TEMP-05 报警对应哪个故障模式 ID 和名称？请给出排查建议。"
+    required_keywords:
+      - "FM-BGA-COLD-SOLDER"
+      - "虚焊"
+
+  - id: Q06
+    category: "编码消歧 + 3级BOM + 二供"
+    question: "如果车间老编码 MES-PM8550-V1 这颗芯片断供，通过多层 BOM 会波及哪些正在进行中（IN_PROGRESS）的量产工单？有没有获批的二供替代料和可用备料批次？"
+    required_keywords:
+      - "MAT-IC-PM8550"
+      - "WO-202611-105"
+      - "WO-202611-106"
+      - "WO-202611-107"
+      - "WO-202611-108"
+      - "MAT-IC-PM8550-ALT"
+      - "LOT-PM8550ALT-2611A"
+
+  - id: Q07
+    category: "设备停线 -> BOM 波及"
+    question: "如果回流焊炉 SMT-L01-RF01 故障停线，它加工的主板通过 BOM 会影响哪些正在进行中的正式量产（MP）工单？"
+    required_keywords:
+      - "PCBA-NOVAX-PRO"
+      - "PCBA-NOVAX-STD"
+      - "WO-202611-105"
+      - "WO-202611-106"
+      - "WO-202611-107"
+      - "WO-202611-108"
+
+  - id: Q08
+    category: "批次正向追溯 (Forward Lot)"
+    question: "请正向追溯来料批次 LOT-PM8550-2611B：它是哪家供应商供货的？在哪些设备上过料？消耗进了哪几张工单？"
+    required_keywords:
+      - "恒泰微电子"
+      - "SMT-L01-MNT01"
+      - "WO-202611-105"
+      - "WO-202611-106"
+      - "WO-202611-108"
+
+  - id: Q09
+    category: "批次反向追溯 (Backward Lot)"
+    question: "工单 WO-202611-105 在 2026-11-24 夜班良率骤降，请反向追溯它消耗了哪些来料批次，并指出最可疑的异常批次和对应的故障模式 ID。"
+    required_keywords:
+      - "LOT-PM8550-2611B"
+      - "FM-PMIC-DEFECT"
+
+  - id: Q10
+    category: "综合多跳 (指标+批次+切料)"
+    question: "FATP-L01 产线 2026-11-26 白班一次良率偏低，请查出该班次准确良率，并核查工单 WO-202611-108 是否受异常来料批次波及；若要立即切换二供止损，建议切哪个料号和批次？"
+    check_metric:
+      metric_name: first_pass_yield
+      filters: { line_id: "FATP-L01", shift: "DAY" }
+      date_from: "2026-11-26"
+      date_to: "2026-11-26"
+      tolerance: 0.003
+    required_keywords:
+      - "LOT-PM8550-2611B"
+      - "MAT-IC-PM8550-ALT"
+      - "LOT-PM8550ALT-2611A"

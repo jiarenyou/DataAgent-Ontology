@@ -1,0 +1,140 @@
+"""Governed Ontology Agent powered by Zhipu GLM / OpenAI-compatible Function Calling."""
+
+from __future__ import annotations
+
+import json
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+from openai import OpenAI
+
+from dataagent_ontology.config import Settings
+from dataagent_ontology.knowledge_store.neo4j_store import Neo4jKnowledgeStore
+from dataagent_ontology.knowledge_store.pg_store import PostgresKnowledgeStore
+from dataagent_ontology.ontology_loader import OntologyRegistry
+from dataagent_ontology.semantic_mcp.tools import OntologyToolset
+
+SYSTEM_PROMPT = """你是一名智能手机制造领域的「数据与业务本体智能助手（DataAgent-Ontology）」，服务于 SMT 主板贴片线（SMT-L01）与 FATP 整机组装线（FATP-L01）。
+
+你必须严格遵守以下工程准则：
+1. **禁止编造任何数字、料号、工单号或批次号**：所有结论必须来自工具返回的真实数据。
+2. **先消歧再查询**：遇到老 MES/ERP 编码（如 MB-PRO-V2、MES-PM8550-V1、FG-NX16P）或中文简称时，优先调用 `resolve_entity` 或直接传入支持自动消歧的工具，并在最终回答中显式说明消歧后的黄金料号。
+3. **严格遵守受控指标口径**：查 OEE、MTBF、一次良率（FPY）、非计划停机工时时，必须调用 `query_metric`，并在回答中简述已自动生效的业务口径（如已剔除 EVT/DVT 试产、REWORK 返工或计划保养/换线停机）。
+4. **多跳推理与批次追溯**：
+   - 设备报警与根因定位 -> 调用 `trace_alarm_root_cause`
+   - 停线/缺料对上层模组/整机与在制量产工单的波及 + 二供替代料 -> 调用 `analyze_bom_impact`
+   - 来料批次正向流向或良率骤降反向查问题批次 -> 调用 `trace_lot_lineage`
+5. **输出格式要求**：回答简明、结构化、数据精确（百分比保留两位小数如 97.24%）。凡提及物料/主板/整机/工单/批次/故障模式时，**必须同时写出其标准编码 ID**（例如 `NovaX-Pro 主板总成 (PCBA-NOVAX-PRO)`）；汇总数量直接引用工具返回的统计字段，禁止自行心算叠加。
+"""
+
+
+@dataclass
+class AgentResponse:
+    mode: str
+    question: str
+    answer: str
+    tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    latency_ms: int = 0
+
+
+class OntologyAgent:
+    """Transparent function-calling loop over the 6 governed Ontology tools."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        ontology: OntologyRegistry,
+        pg_store: PostgresKnowledgeStore,
+        neo4j_store: Neo4jKnowledgeStore,
+        max_rounds: int = 6,
+    ) -> None:
+        self.settings = settings
+        self.pg = pg_store
+        self.toolset = OntologyToolset(ontology, pg_store, neo4j_store)
+        self.max_rounds = max_rounds
+        self.client = OpenAI(
+            api_key=settings.llm_api_key,
+            base_url=settings.llm_base_url,
+            timeout=60.0,
+        )
+
+    def ask(self, question: str, session_id: str | None = None, log_trace: bool = True) -> AgentResponse:
+        t0 = time.perf_counter()
+        sid = session_id or str(uuid.uuid4())[:8]
+        messages: list[dict[str, Any]] = [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": question},
+        ]
+        tools = self.toolset.openai_tool_schemas()
+        recorded_calls: list[dict[str, Any]] = []
+        final_answer = ""
+
+        for _ in range(self.max_rounds):
+            resp = self.client.chat.completions.create(
+                model=self.settings.llm_model,
+                messages=messages,
+                tools=tools,
+                tool_choice="auto",
+                temperature=self.settings.llm_temperature,
+            )
+            msg = resp.choices[0].message
+
+            if not msg.tool_calls:
+                final_answer = (msg.content or "").strip()
+                break
+
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": msg.content or "",
+                    "tool_calls": [
+                        {
+                            "id": tc.id,
+                            "type": "function",
+                            "function": {
+                                "name": tc.function.name,
+                                "arguments": tc.function.arguments,
+                            },
+                        }
+                        for tc in msg.tool_calls
+                    ],
+                }
+            )
+
+            for tc in msg.tool_calls:
+                name = tc.function.name
+                try:
+                    args = json.loads(tc.function.arguments or "{}")
+                except json.JSONDecodeError:
+                    args = {}
+                result_str = self.toolset.execute(name, args)
+                recorded_calls.append({"tool": name, "args": args, "result_preview": result_str[:300]})
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tc.id,
+                        "content": result_str,
+                    }
+                )
+        else:
+            # One final synthesis call if max tool rounds hit
+            resp = self.client.chat.completions.create(
+                model=self.settings.llm_model,
+                messages=messages,
+                temperature=self.settings.llm_temperature,
+            )
+            final_answer = (resp.choices[0].message.content or "").strip()
+
+        latency_ms = int((time.perf_counter() - t0) * 1000)
+        if log_trace:
+            self.pg.log_trace(sid, question, "ontology", recorded_calls, final_answer, latency_ms)
+
+        return AgentResponse(
+            mode="ontology",
+            question=question,
+            answer=final_answer,
+            tool_calls=recorded_calls,
+            latency_ms=latency_ms,
+        )

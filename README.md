@@ -24,6 +24,18 @@
    ```
 3. 使用 `uv` 安装 Python 依赖并校验本体配置：
    ```bash
-   uv sync
-   uv run python -m dataagent_ontology.ontology_loader
+   uv sync --link-mode=copy
+   uv run --offline dao validate-ontology
+   ```
+4. 一键生成智能手机产线仿真数据，跑通 PG 奖牌分层与 Neo4j 本体入图：
+   ```bash
+   uv run --offline dao seed
+   ```
+5. 启动智能问数（支持 `--mode ontology` 或 `--mode baseline` 对比）：
+   ```bash
+   uv run --offline dao ask "如果车间老编码 MES-PM8550-V1 这颗芯片断供，会波及哪些量产工单？有没有二供替代料？"
+   ```
+6. 运行 Phase 1 的 10 题 EDD 自动化对比评测（报告生成至 `evals/results/phase1_report.md`）：
+   ```bash
+   uv run --offline dao eval
    ```
