@@ -1,6 +1,6 @@
 [project]
 name = "dataagent-ontology"
-version = "0.1.0"
+version = "0.2.0"
 description = "Smartphone manufacturing Data + Ontology Agent: root-cause analysis, multi-level BOM impact, lot traceability, and governed metrics."
 readme = "README.md"
 requires-python = ">=3.11"

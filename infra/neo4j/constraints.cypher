@@ -24,8 +24,12 @@ FOR (n:MaterialLot) REQUIRE n.lot_id IS UNIQUE;
 CREATE CONSTRAINT work_order_id_unique IF NOT EXISTS
 FOR (n:WorkOrder) REQUIRE n.work_order_id IS UNIQUE;
 
+CREATE CONSTRAINT sop_doc_id_unique IF NOT EXISTS
+FOR (n:SOPDocument) REQUIRE n.doc_id IS UNIQUE;
+
 // Lookup indexes for high-frequency filtering during 2-3 hop traversals
 CREATE INDEX part_level_idx IF NOT EXISTS FOR (p:Part) ON (p.part_level);
 CREATE INDEX work_order_type_status_idx IF NOT EXISTS FOR (w:WorkOrder) ON (w.order_type, w.status);
 CREATE INDEX material_lot_status_idx IF NOT EXISTS FOR (l:MaterialLot) ON (l.iqc_status);
 CREATE INDEX machine_type_idx IF NOT EXISTS FOR (m:Machine) ON (m.machine_type);
+CREATE INDEX sop_doc_type_idx IF NOT EXISTS FOR (d:SOPDocument) ON (d.doc_type);

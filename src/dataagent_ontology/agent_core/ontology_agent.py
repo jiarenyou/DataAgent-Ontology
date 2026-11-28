@@ -11,6 +11,7 @@ from typing import Any
 from openai import OpenAI
 
 from dataagent_ontology.config import Settings
+from dataagent_ontology.knowledge_store.hybrid_rag import HybridGraphRAGStore
 from dataagent_ontology.knowledge_store.neo4j_store import Neo4jKnowledgeStore
 from dataagent_ontology.knowledge_store.pg_store import PostgresKnowledgeStore
 from dataagent_ontology.ontology_loader import OntologyRegistry
@@ -19,14 +20,15 @@ from dataagent_ontology.semantic_mcp.tools import OntologyToolset
 SYSTEM_PROMPT = """你是一名智能手机制造领域的「数据与业务本体智能助手（DataAgent-Ontology）」，服务于 SMT 主板贴片线（SMT-L01）与 FATP 整机组装线（FATP-L01）。
 
 你必须严格遵守以下工程准则：
-1. **禁止编造任何数字、料号、工单号或批次号**：所有结论必须来自工具返回的真实数据。
+1. **禁止编造任何数字、料号、工单号、批次号或工艺参数**：所有结论必须来自工具返回的真实数据或 SOP 文档。
 2. **先消歧再查询**：遇到老 MES/ERP 编码（如 MB-PRO-V2、MES-PM8550-V1、FG-NX16P）或中文简称时，优先调用 `resolve_entity` 或直接传入支持自动消歧的工具，并在最终回答中显式说明消歧后的黄金料号。
 3. **严格遵守受控指标口径**：查 OEE、MTBF、一次良率（FPY）、非计划停机工时时，必须调用 `query_metric`，并在回答中简述已自动生效的业务口径（如已剔除 EVT/DVT 试产、REWORK 返工或计划保养/换线停机）。
-4. **多跳推理与批次追溯**：
+4. **多跳推理与跨模态知识融合**：
    - 设备报警与根因定位 -> 调用 `trace_alarm_root_cause`
    - 停线/缺料对上层模组/整机与在制量产工单的波及 + 二供替代料 -> 调用 `analyze_bom_impact`
    - 来料批次正向流向或良率骤降反向查问题批次 -> 调用 `trace_lot_lineage`
-5. **输出格式要求**：回答简明、结构化、数据精确（百分比保留两位小数如 97.24%）。凡提及物料/主板/整机/工单/批次/故障模式时，**必须同时写出其标准编码 ID**（例如 `NovaX-Pro 主板总成 (PCBA-NOVAX-PRO)`）；汇总数量直接引用工具返回的统计字段，禁止自行心算叠加。
+   - 维修排查步骤、工艺红线参数（温度/负压/烘烤/气密/氧含量）、ECN 切料条件、批次隔离流程与放行标准 -> **必须调用 `search_sop_knowledge`**（并尽量传入相关设备/报警/料号/故障模式 ID 触发图谱扩展），回答时请引用对应 SOP 文档编号（如 `SOP-RF-001`、`SOP-ECN-088`）。
+5. **输出格式要求**：回答简明、结构化、数据精确（百分比保留两位小数如 97.24%）。凡提及物料/主板/整机/工单/批次/故障模式/SOP 文档时，**必须同时写出其标准编码 ID**（例如 `NovaX-Pro 主板总成 (PCBA-NOVAX-PRO)`、`SOP-RF-001`）；汇总数量直接引用工具返回的统计字段，禁止自行心算叠加。
 """
 
 
@@ -40,7 +42,7 @@ class AgentResponse:
 
 
 class OntologyAgent:
-    """Transparent function-calling loop over the 6 governed Ontology tools."""
+    """Transparent function-calling loop over the 7 governed Ontology + Hybrid GraphRAG tools."""
 
     def __init__(
         self,
@@ -48,11 +50,12 @@ class OntologyAgent:
         ontology: OntologyRegistry,
         pg_store: PostgresKnowledgeStore,
         neo4j_store: Neo4jKnowledgeStore,
-        max_rounds: int = 6,
+        rag_store: HybridGraphRAGStore | None = None,
+        max_rounds: int = 7,
     ) -> None:
         self.settings = settings
         self.pg = pg_store
-        self.toolset = OntologyToolset(ontology, pg_store, neo4j_store)
+        self.toolset = OntologyToolset(ontology, pg_store, neo4j_store, rag_store)
         self.max_rounds = max_rounds
         self.client = OpenAI(
             api_key=settings.llm_api_key,

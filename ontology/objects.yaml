@@ -1,6 +1,6 @@
-version: "0.1"
+version: "0.2"
 domain: "smartphone_manufacturing"
-description: "智能手机制造核心业务本体对象定义（SMT 主板贴片 + FATP 整机组装）"
+description: "智能手机制造核心业务本体对象定义（SMT 主板贴片 + FATP 整机组装 + 非结构化维修 SOP 知识锚点）"
 
 objects:
   - name: ProductionLine
@@ -195,3 +195,27 @@ objects:
         type: string
         enum: ["P0", "P1", "P2"]
         description: "交付优先级"
+
+  - name: SOPDocument
+    display_name: "维修 SOP 与工艺规程文档"
+    primary_key: doc_id
+    gold_table: "gold.dim_sop_document"
+    neo4j_label: "SOPDocument"
+    description: "非结构化设备维修 SOP、工艺排查手册、ECN 变更通知与批次隔离作业指导，作为 Hybrid GraphRAG 的图谱知识锚点。"
+    properties:
+      - name: doc_id
+        type: string
+        description: "文档唯一编码，例如 SOP-RF-001、SOP-ECN-088"
+      - name: title
+        type: string
+        description: "文档标题"
+      - name: doc_type
+        type: string
+        enum: ["MAINTENANCE_SOP", "QUALITY_GUIDE", "ECN_BULLETIN", "PROCESS_SPEC"]
+        description: "文档类型"
+      - name: version
+        type: string
+        description: "文档受控版本号"
+      - name: summary
+        type: string
+        description: "核心处置摘要"

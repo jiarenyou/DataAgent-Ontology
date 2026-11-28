@@ -5,23 +5,26 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from dataagent_ontology.knowledge_store.hybrid_rag import HybridGraphRAGStore
 from dataagent_ontology.knowledge_store.neo4j_store import Neo4jKnowledgeStore
 from dataagent_ontology.knowledge_store.pg_store import PostgresKnowledgeStore
 from dataagent_ontology.ontology_loader import OntologyRegistry
 
 
 class OntologyToolset:
-    """Six deterministic, YAML-governed tools bridging Agent <-> PG/Neo4j."""
+    """Seven deterministic, YAML-governed tools bridging Agent <-> PG/Neo4j/pgvector Hybrid GraphRAG."""
 
     def __init__(
         self,
         ontology: OntologyRegistry,
         pg_store: PostgresKnowledgeStore,
         neo4j_store: Neo4jKnowledgeStore,
+        rag_store: HybridGraphRAGStore | None = None,
     ) -> None:
         self.ontology = ontology
         self.pg = pg_store
         self.neo4j = neo4j_store
+        self.rag = rag_store
 
     def openai_tool_schemas(self) -> list[dict[str, Any]]:
         """Return OpenAI-compatible function-calling schemas for GLM / DeepSeek."""
@@ -158,6 +161,31 @@ class OntologyToolset:
                     },
                 },
             },
+            {
+                "type": "function",
+                "function": {
+                    "name": "search_sop_knowledge",
+                    "description": "混合 GraphRAG（Neo4j 本体 2 跳扩展 + pgvector 语义向量 RRF 融合）知识检索工具。用于查询非结构化设备维修 SOP、工艺参数红线（如炉温/负压/烘烤参数/气密性测试）、ECN 切换作业指导、来料批次隔离流程与复产放行标准。",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "query": {
+                                "type": "string",
+                                "description": "自然语言工艺或维修检索问题，例如 '回流焊温区超温氮气氧含量和首件放行标准'",
+                            },
+                            "entity_id": {
+                                "type": "string",
+                                "description": "可选的本体锚点 ID（如 SMT-L01-RF01、ALM-TEMP-05、FM-PMIC-DEFECT、MAT-IC-PM8550、LOT-PM8550-2611B），用于触发 Neo4j 图谱扩展召回",
+                            },
+                            "top_k": {
+                                "type": "integer",
+                                "description": "返回最相关的切片条数，默认 5",
+                            },
+                        },
+                        "required": ["query"],
+                    },
+                },
+            },
         ]
 
     def execute(self, tool_name: str, arguments: dict[str, Any]) -> str:
@@ -250,5 +278,14 @@ class OntologyToolset:
                 pid: self.pg.get_lot_yield_comparison(pid) for pid in part_ids
             }
             return res
+
+        if tool_name == "search_sop_knowledge":
+            if self.rag is None:
+                return {"error": "HybridGraphRAGStore is not configured."}
+            return self.rag.hybrid_search(
+                query=args["query"],
+                entity_id=args.get("entity_id"),
+                top_k=int(args.get("top_k", 5)),
+            )
 
         return {"error": f"Unknown tool: {tool_name}"}

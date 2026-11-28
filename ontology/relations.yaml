@@ -1,5 +1,5 @@
-version: "0.1"
-description: "智能手机制造本体边关系与受限跳数图遍历契约（强制 2-3 跳以内）"
+version: "0.2"
+description: "智能手机制造本体边关系与受限跳数图遍历契约（强制 2-3 跳以内，含 SOP 知识锚定边）"
 
 max_traversal_hops: 3
 
@@ -132,3 +132,30 @@ relations:
       - name: status
         type: string
         description: "调查状态：SUSPECTED / CONFIRMED / CLEARED"
+
+  - name: DOCUMENTED_BY
+    from_object: FailureMode
+    to_object: SOPDocument
+    description: "故障模式对应的标准排查与维修 SOP 文档（打通结构化本体与非结构化文档）"
+    properties:
+      - name: relevance
+        type: string
+        description: "关联级别：PRIMARY / SECONDARY"
+
+  - name: SOP_FOR_MACHINE
+    from_object: SOPDocument
+    to_object: Machine
+    description: "SOP 文档适用的具体产线设备"
+    properties:
+      - name: scope
+        type: string
+        description: "适用工序或排查范围"
+
+  - name: GOVERNS_PART
+    from_object: SOPDocument
+    to_object: Part
+    description: "工艺规范、ECN 变更单或管控指南所约束的关键物料/组件"
+    properties:
+      - name: scope
+        type: string
+        description: "管控范围说明"

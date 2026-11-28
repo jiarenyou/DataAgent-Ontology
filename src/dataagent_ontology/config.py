@@ -15,11 +15,13 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # LLM (DeepSeek / OpenAI-compatible)
+    # LLM & Embedding (Zhipu GLM / OpenAI-compatible)
     llm_api_key: str = ""
-    llm_base_url: str = "https://api.deepseek.com/v1"
-    llm_model: str = "deepseek-chat"
+    llm_base_url: str = "https://open.bigmodel.cn/api/paas/v4"
+    llm_model: str = "glm-4-plus"
     llm_temperature: float = 0.0
+    embedding_model: str = "embedding-3"
+    embedding_dimensions: int = 512
 
     # PostgreSQL (pgvector)
     postgres_host: str = "localhost"
