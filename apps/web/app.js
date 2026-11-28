@@ -15,6 +15,8 @@ const TYPE_META = {
 const state = {
   mode: "ontology",
   chatHistory: [],
+  streamRunning: false,
+  streamBusy: false,
   graph: { nodes: [], edges: [] },
   positions: {},
   hiddenLabels: new Set(),
@@ -221,10 +223,67 @@ async function loadEvals() {
     </table>`;
 }
 
+function updateStreamingControlUI(containers) {
+  const running = Boolean(containers?.running);
+  state.streamRunning = running;
+  const btn = $("#btn-stream-toggle");
+  const label = $("#stream-toggle-label");
+  if (btn && label) {
+    btn.disabled = state.streamBusy;
+    btn.classList.toggle("is-running", running);
+    btn.classList.toggle("is-stopped", !running);
+    if (!state.streamBusy) {
+      label.textContent = running
+        ? `实时流运行中 (${containers.running_count}/${containers.total_count}) · 关闭`
+        : "实时流已关闭 · 一键开启";
+    }
+  }
+  const banner = $("#stream-offline-banner");
+  if (banner) banner.style.display = running ? "none" : "block";
+  $$(".btn-stream-sim").forEach((b) => {
+    b.disabled = !running || state.streamBusy;
+  });
+}
+
+async function toggleStreamingStack(explicitAction = null) {
+  if (state.streamBusy) return;
+  const action = explicitAction || (state.streamRunning ? "stop" : "start");
+  state.streamBusy = true;
+  const btn = $("#btn-stream-toggle");
+  const label = $("#stream-toggle-label");
+  if (btn) btn.disabled = true;
+  if (label) label.textContent = action === "start" ? "⟳ 正在启动 Kafka+Flink..." : "⟳ 正在关闭释放内存...";
+  showToast(action === "start" ? "正在启动 Redpanda + Flink 实时流容器（约需 5-10 秒）..." : "正在关闭实时流容器以释放内存...");
+
+  try {
+    const res = await fetch("/api/stream/toggle", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Toggle failed");
+    state.streamBusy = false;
+    updateStreamingControlUI(data.containers);
+    showToast(
+      action === "start"
+        ? "✓ 实时流引擎（Redpanda + Flink）已启动就绪，可点击演练实时故障流！"
+        : "✓ 实时流引擎已关闭，已释放约 2.4GB 内存（核心 PG + Neo4j 正常在线）"
+    );
+    await loadStream();
+  } catch (err) {
+    state.streamBusy = false;
+    showToast(`操作失败: ${err.message}`, "error");
+    await loadStream();
+  }
+}
+
 async function loadStream() {
   const res = await fetch("/api/stream/status");
   const data = await res.json();
-  $("#stream-meta").textContent = `Broker: ${data.kafka_bootstrap} | Topics: ${data.telemetry_topic} → ${data.alerts_topic}`;
+  if (data.containers) updateStreamingControlUI(data.containers);
+  const cState = data.containers?.running ? "运行中" : "已停止（省内存）";
+  $("#stream-meta").textContent = `状态: ${cState} | Broker: ${data.kafka_bootstrap} | Topics: ${data.telemetry_topic} → ${data.alerts_topic}`;
   const alerts = data.alerts || [];
   const windows = data.windows || [];
   $("#tab-alert-count").textContent = String(alerts.length);
@@ -783,6 +842,8 @@ async function init() {
     Promise.all([loadOverview(), loadGraph(), loadStream(), loadActions(), loadEvals(), loadTraces()]);
     showToast("已刷新 PostgreSQL & Neo4j & Kafka 实时状态");
   });
+  $("#btn-stream-toggle").addEventListener("click", () => toggleStreamingStack());
+  $("#btn-stream-start-inline")?.addEventListener("click", () => toggleStreamingStack("start"));
   $$(".btn-stream-sim").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const fault = btn.dataset.fault;

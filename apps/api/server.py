@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -68,6 +69,44 @@ class StreamSimRequest(BaseModel):
         pattern="^(none|reflow_overtemp|mounter_vacuum|fct_overcurrent)$",
     )
     ticks: int = Field(default=5, ge=1, le=20)
+
+
+class StreamToggleRequest(BaseModel):
+    action: str = Field(pattern="^(start|stop)$")
+
+
+_STREAMING_SERVICES = ("redpanda", "flink-jobmanager", "flink-taskmanager")
+_STREAMING_CONTAINERS = {
+    "redpanda": "dao-redpanda",
+    "flink_jobmanager": "dao-flink-jm",
+    "flink_taskmanager": "dao-flink-tm",
+}
+
+
+def _inspect_streaming_containers() -> dict[str, Any]:
+    """Query live Docker status for the 3 fixed streaming containers."""
+    statuses: dict[str, str] = {}
+    for key, cname in _STREAMING_CONTAINERS.items():
+        try:
+            proc = subprocess.run(
+                ["docker", "inspect", "--format", "{{.State.Status}}", cname],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            statuses[key] = proc.stdout.strip() if proc.returncode == 0 else "stopped"
+        except Exception:  # noqa: BLE001
+            statuses[key] = "unknown"
+
+    running_count = sum(1 for st in statuses.values() if st == "running")
+    return {
+        "running": statuses.get("redpanda") == "running",
+        "all_running": running_count == len(_STREAMING_CONTAINERS),
+        "running_count": running_count,
+        "total_count": len(_STREAMING_CONTAINERS),
+        "services": statuses,
+    }
 
 
 def create_app() -> FastAPI:
@@ -266,12 +305,47 @@ def create_app() -> FastAPI:
     def get_stream_status(machine_id: str | None = None) -> dict[str, Any]:
         rt = get_rt()
         telemetry = rt.pg_store.query_realtime_telemetry(machine_id=machine_id, limit=25)
+        containers = _inspect_streaming_containers()
         return {
             "kafka_bootstrap": rt.settings.kafka_bootstrap_servers,
             "telemetry_topic": rt.settings.kafka_telemetry_topic,
             "alerts_topic": rt.settings.kafka_alerts_topic,
             "flink_ui_url": rt.settings.flink_ui_url,
+            "containers": containers,
             **telemetry,
+        }
+
+    @app.get("/api/stream/containers")
+    def get_stream_containers() -> dict[str, Any]:
+        return _inspect_streaming_containers()
+
+    @app.post("/api/stream/toggle")
+    def toggle_streaming_containers(req: StreamToggleRequest) -> dict[str, Any]:
+        """Safely start or stop the fixed Redpanda + Flink streaming profile containers."""
+        if req.action == "start":
+            cmd = ["docker", "compose", "--profile", "streaming", "up", "-d", *_STREAMING_SERVICES]
+        else:
+            cmd = ["docker", "compose", "--profile", "streaming", "stop", *_STREAMING_SERVICES]
+
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=str(PROJECT_ROOT),
+                capture_output=True,
+                text=True,
+                timeout=90,
+                check=False,
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(status_code=500, detail=f"Docker CLI execution failed: {exc}") from exc
+
+        if proc.returncode != 0:
+            err_msg = (proc.stderr or proc.stdout or "Unknown docker compose error").strip()
+            raise HTTPException(status_code=500, detail=f"Failed to {req.action} streaming stack: {err_msg[:300]}")
+
+        return {
+            "action": req.action,
+            "containers": _inspect_streaming_containers(),
         }
 
     @app.post("/api/stream/simulate")

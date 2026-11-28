@@ -19,6 +19,37 @@
     <div class="topbar-meta">
       <span id="meta-model" class="meta-chip">模型加载中...</span>
       <span id="meta-ontology" class="meta-chip">本体加载中...</span>
+      <div class="stream-toggle-wrap">
+        <button id="btn-stream-toggle" class="btn-stream-ctrl is-stopped" title="一键启停 Redpanda + Flink 实时流引擎">
+          <span id="stream-dot" class="status-dot"></span>
+          <span id="stream-toggle-label">检测实时流...</span>
+        </button>
+        <div class="help-tooltip-wrap" tabindex="0" aria-label="实时流引擎说明">
+          <span class="help-q">?</span>
+          <div class="help-popover">
+            <div class="help-title">⚡ 实时遥测流引擎（Redpanda Kafka + Flink 1.20）</div>
+            <div class="help-sec">
+              <div class="help-sec-h">1. 应用场景</div>
+              <p>用于演练制造业实时 IoT 传感器采集、超限告警与 Neo4j 本体节点动态变红（数字孪生）。日常仅需历史指标问数、BOM/批次追溯、SOP/说明书检索与 Action 审批时，可一键关闭以释放约 <strong>2.4 GB</strong> Docker 内存。</p>
+            </div>
+            <div class="help-sec">
+              <div class="help-sec-h">2. 启停耗时与数据同步时间</div>
+              <ul>
+                <li><strong>开启就绪</strong>：约 <strong>5–10 秒</strong> 拉起 Redpanda + Flink 集群；关闭约 <strong>2–5 秒</strong> 释放内存。</li>
+                <li><strong>流式同步延迟</strong>：触发遥测后经 Kafka 写入，按 <strong>1 分钟滚动窗口</strong> 实时聚合与红线判定，PG 落库与 Neo4j 节点状态刷新端到端延迟 <strong>&lt; 2 秒</strong>。</li>
+              </ul>
+            </div>
+            <div class="help-sec">
+              <div class="help-sec-h">3. 同步哪些数据？</div>
+              <ul>
+                <li><strong>6 台设备实时遥测</strong>：回流焊温区4温度(°C) / 氮气氧含量(ppm)、贴片机吸嘴负压(kPa)、印刷机锡膏体积(%)、点胶背压(MPa)、FCT 上电电流(mA)。</li>
+                <li><strong>三端落库同步</strong>：Kafka（<code>factory.telemetry</code> → <code>factory.alerts</code>）、PostgreSQL（原始表 <code>raw_iot_telemetry</code> / 窗口表 <code>fact_iot_window_1m</code> / 告警表 <code>fact_realtime_alerts</code>）、Neo4j（实时更新 <code>Machine</code> 节点读数与 <code>ALARM</code> 状态）。</li>
+              </ul>
+            </div>
+            <div class="help-foot">✓ 关闭后<strong>完全不影响</strong>核心 PG 数仓、Neo4j 本体图谱、31 份知识文档检索与多轮问数。</div>
+          </div>
+        </div>
+      </div>
       <button id="btn-refresh-all" class="btn-ghost" title="刷新双库实时状态">↻ 刷新状态</button>
     </div>
   </header>
@@ -149,6 +180,12 @@
               <p id="stream-meta" class="muted">Topic: factory.telemetry → 1分钟窗口聚合 &amp; OEM红线告警 → factory.alerts + Neo4j实时状态</p>
             </div>
             <a href="http://localhost:8081" target="_blank" class="btn-small" style="text-decoration:none;">Flink UI ↗</a>
+          </div>
+          <div id="stream-offline-banner" class="card-box" style="display:none;margin-bottom:10px;border-left:4px solid var(--amber);background:var(--amber-soft);">
+            <div class="action-head" style="margin-bottom:0;">
+              <span>当前实时流容器（Redpanda + Flink）处于<strong>关闭省内存状态</strong>，如需在线注入实时遥测请先开启。</span>
+              <button id="btn-stream-start-inline" class="btn-primary" style="padding:4px 10px;font-size:11.5px;">▶ 一键开启实时流</button>
+            </div>
           </div>
           <div class="preset-bar" style="border-radius:8px;border:1px solid var(--border);margin-bottom:12px;">
             <button class="btn-small btn-stream-sim" data-fault="none">▶ 发送正常产线心跳</button>
