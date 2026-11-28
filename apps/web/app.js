@@ -234,8 +234,8 @@ function updateStreamingControlUI(containers) {
     btn.classList.toggle("is-stopped", !running);
     if (!state.streamBusy) {
       label.textContent = running
-        ? `实时流运行中 (${containers.running_count}/${containers.total_count}) · 关闭`
-        : "实时流已关闭 · 一键开启";
+        ? `实时流: 运行中 (${containers.running_count}/${containers.total_count}) · 关闭`
+        : "实时流: 已关闭 · 开启";
     }
   }
   const banner = $("#stream-offline-banner");
@@ -844,6 +844,45 @@ async function init() {
   });
   $("#btn-stream-toggle").addEventListener("click", () => toggleStreamingStack());
   $("#btn-stream-start-inline")?.addEventListener("click", () => toggleStreamingStack("start"));
+
+  // Bulletproof hover + click popover for the streaming `?` help icon
+  const helpWrap = $("#stream-help-wrap");
+  const helpBtn = $("#btn-stream-help");
+  const helpPop = $("#stream-help-popover");
+  if (helpWrap && helpBtn && helpPop) {
+    let hideTimer = null;
+    const openPop = () => {
+      clearTimeout(hideTimer);
+      helpPop.hidden = false;
+      helpPop.classList.add("open");
+      helpWrap.classList.add("open");
+      helpBtn.setAttribute("aria-expanded", "true");
+    };
+    const scheduleClose = () => {
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => {
+        helpPop.classList.remove("open");
+        helpWrap.classList.remove("open");
+        helpPop.hidden = true;
+        helpBtn.setAttribute("aria-expanded", "false");
+      }, 160);
+    };
+    helpWrap.addEventListener("mouseenter", openPop);
+    helpWrap.addEventListener("mouseleave", scheduleClose);
+    helpBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if (helpPop.classList.contains("open")) scheduleClose();
+      else openPop();
+    });
+    document.addEventListener("click", (ev) => {
+      if (!helpWrap.contains(ev.target)) {
+        helpPop.classList.remove("open");
+        helpWrap.classList.remove("open");
+        helpPop.hidden = true;
+        helpBtn.setAttribute("aria-expanded", "false");
+      }
+    });
+  }
   $$(".btn-stream-sim").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const fault = btn.dataset.fault;

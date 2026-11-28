@@ -50,22 +50,25 @@ code {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  position: relative;
+  z-index: 200;
+  overflow: visible;
 }
-.brand { display: flex; align-items: center; gap: 11px; }
+.brand { display: flex; align-items: center; gap: 11px; flex-shrink: 0; }
 .brand-mark {
   width: 30px; height: 30px; border-radius: 6px;
   background: var(--ink); color: #fff;
   font-family: var(--mono); font-weight: 700; font-size: 12px;
   display: grid; place-items: center; letter-spacing: 0.5px;
 }
-.brand-title { font-weight: 700; font-size: 14.5px; display: flex; align-items: center; gap: 6px; }
-.brand-sub { font-size: 11.5px; color: var(--muted); }
+.brand-title { font-weight: 700; font-size: 14.5px; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.brand-sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
 .ver-pill {
   font-family: var(--mono); font-size: 11px; font-weight: 600;
   background: var(--cobalt-soft); color: var(--cobalt);
   padding: 1px 6px; border-radius: 99px;
 }
-.topbar-meta { display: flex; align-items: center; gap: 8px; }
+.topbar-meta { display: flex; align-items: center; gap: 8px; flex-shrink: 0; white-space: nowrap; }
 .meta-chip {
   font-family: var(--mono); font-size: 11.5px; color: var(--ink-2);
   background: var(--surface-alt); border: 1px solid var(--border);
@@ -495,18 +498,19 @@ code {
   outline: none;
 }
 .help-q {
-  width: 20px; height: 20px; border-radius: 50%;
+  width: 22px; height: 22px; border-radius: 50%;
   border: 1px solid #CBD5E1;
   background: var(--surface-alt);
   color: var(--muted);
   font-family: var(--mono);
-  font-size: 11.5px; font-weight: 700;
+  font-size: 12px; font-weight: 700;
   display: grid; place-items: center;
   cursor: help;
+  padding: 0;
   transition: all 0.15s;
 }
 .help-tooltip-wrap:hover .help-q,
-.help-tooltip-wrap:focus-within .help-q {
+.help-tooltip-wrap.open .help-q {
   border-color: var(--cobalt);
   color: var(--cobalt);
   background: var(--cobalt-soft);
@@ -514,22 +518,22 @@ code {
 .help-popover {
   display: none;
   position: absolute;
-  top: 28px;
-  right: -40px;
+  top: 30px;
+  right: -20px;
   width: 390px;
   background: var(--surface);
   border: 1px solid #CBD5E1;
   border-radius: 10px;
   padding: 12px 14px;
-  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.18);
   z-index: 1200;
   color: var(--ink-2);
   font-size: 12px;
   line-height: 1.55;
   text-align: left;
+  white-space: normal;
 }
-.help-tooltip-wrap:hover .help-popover,
-.help-tooltip-wrap:focus-within .help-popover {
+.help-popover.open {
   display: block;
 }
 .help-title {

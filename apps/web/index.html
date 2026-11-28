@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>DataAgent-Ontology · 智能手机制造本体工作台</title>
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/styles.css?v=1.2.1" />
 </head>
 <body>
   <!-- Top Engineering Header -->
@@ -24,9 +24,9 @@
           <span id="stream-dot" class="status-dot"></span>
           <span id="stream-toggle-label">检测实时流...</span>
         </button>
-        <div class="help-tooltip-wrap" tabindex="0" aria-label="实时流引擎说明">
-          <span class="help-q">?</span>
-          <div class="help-popover">
+        <div id="stream-help-wrap" class="help-tooltip-wrap">
+          <button id="btn-stream-help" type="button" class="help-q" aria-label="实时流引擎说明" aria-expanded="false">?</button>
+          <div id="stream-help-popover" class="help-popover" hidden>
             <div class="help-title">⚡ 实时遥测流引擎（Redpanda Kafka + Flink 1.20）</div>
             <div class="help-sec">
               <div class="help-sec-h">1. 应用场景</div>
@@ -245,6 +245,6 @@
   </main>
 
   <div id="toast" class="toast" aria-live="polite"></div>
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=1.2.1"></script>
 </body>
 </html>
