@@ -3017,7 +3017,7 @@ async function runStudioCertify() {
 
     // Refresh certified baseline, topbar KPIs/counts, and live Neo4j graph (resetting layout for new types)
     state.positions = {};
-    await Promise.all([
+    await Promise.allSettled([
       loadStudioOntology({ silent: true, preserveDraft: false }),
       loadOverview(),
       loadGraph(),
@@ -3062,7 +3062,7 @@ async function runStudioSyncNeo4j() {
     showToast(`⚡ 无损增量同步完成：${objTotal} 个节点、${relTotal} 条关系已 MERGE 入 Neo4j`);
 
     state.positions = {};
-    await Promise.all([loadGraph(), loadOverview()]);
+    await Promise.allSettled([loadGraph(), loadOverview()]);
     studio.rightView = "validate";
     renderStudioRightPanel();
   } catch (err) {

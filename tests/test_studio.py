@@ -988,3 +988,19 @@ def test_fastapi_studio_endpoints(tmp_path: Path) -> None:
     assert "TestFixture" in fake_rt.ontology.objects
     assert fake_rt.pg_store.ontology is fake_rt.ontology
     assert fake_rt.action_store.ontology is fake_rt.ontology
+
+    # GET / serves workbench HTML containing the 6th Studio tab
+    index_resp = client.get("/")
+    assert index_resp.status_code == 200
+    assert 'id="tab-studio"' in index_resp.text
+    assert 'data-tab="studio"' in index_resp.text
+
+    # Static assets mounted at /static/ load cleanly
+    js_resp = client.get("/static/app.js")
+    assert js_resp.status_code == 200
+    assert "/api/studio/certify" in js_resp.text
+    assert "getTypeMeta" in js_resp.text
+
+    css_resp = client.get("/static/styles.css")
+    assert css_resp.status_code == 200
+    assert ".studio-workbench" in css_resp.text
