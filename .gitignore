@@ -26,3 +26,6 @@ evals/results/
 ._*
 .vscode/
 .idea/
+
+# Ontology Studio YAML backups
+ontology/.backups/

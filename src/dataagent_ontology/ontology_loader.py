@@ -2,13 +2,34 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import sqlglot
 import yaml
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
+from sqlglot.errors import SqlglotError
 
 from dataagent_ontology.config import ONTOLOGY_DIR
+
+SAFE_TABLE_RE = re.compile(r"^(gold|silver)\.[a-zA-Z_][a-zA-Z0-9_]*$")
+SAFE_IDENT_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
+
+
+def validate_safe_table_name(value: str, field_label: str = "table") -> str:
+    if not isinstance(value, str) or not SAFE_TABLE_RE.match(value):
+        raise ValueError(
+            f"Invalid {field_label} '{value}': must match ^(gold|silver)\\.[a-zA-Z_][a-zA-Z0-9_]*$"
+        )
+    return value
+
+
+def validate_safe_identifier(value: str, field_label: str = "identifier") -> str:
+    if not isinstance(value, str) or not SAFE_IDENT_RE.match(value):
+        raise ValueError(
+            f"Invalid {field_label} '{value}': must match ^[a-zA-Z_][a-zA-Z0-9_]*$"
+        )
+    return value
 
 
 class PropertyDef(BaseModel):
@@ -16,6 +37,11 @@ class PropertyDef(BaseModel):
     type: str
     description: str
     enum: list[str] | None = None
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: str) -> str:
+        return validate_safe_identifier(v, "PropertyDef.name")
 
 
 class ObjectDef(BaseModel):
@@ -26,6 +52,16 @@ class ObjectDef(BaseModel):
     neo4j_label: str
     description: str
     properties: list[PropertyDef] = Field(min_length=1)
+
+    @field_validator("name", "primary_key", "neo4j_label")
+    @classmethod
+    def validate_identifiers(cls, v: str, info: ValidationInfo) -> str:
+        return validate_safe_identifier(v, f"ObjectDef.{info.field_name}")
+
+    @field_validator("gold_table")
+    @classmethod
+    def validate_gold_table(cls, v: str) -> str:
+        return validate_safe_table_name(v, "ObjectDef.gold_table")
 
     @model_validator(mode="after")
     def validate_primary_key_exists(self) -> ObjectDef:
@@ -44,6 +80,40 @@ class ObjectsFile(BaseModel):
     description: str
     objects: list[ObjectDef] = Field(min_length=1)
 
+    @model_validator(mode="after")
+    def validate_unique_names(self) -> ObjectsFile:
+        seen: set[str] = set()
+        for obj in self.objects:
+            if obj.name in seen:
+                raise ValueError(f"Duplicate object name '{obj.name}'")
+            seen.add(obj.name)
+        return self
+
+
+class RelationMappingDef(BaseModel):
+    source_table: str
+    from_column: str
+    to_column: str
+    property_columns: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("source_table")
+    @classmethod
+    def validate_source_table(cls, v: str) -> str:
+        return validate_safe_table_name(v, "RelationMappingDef.source_table")
+
+    @field_validator("from_column", "to_column")
+    @classmethod
+    def validate_key_columns(cls, v: str, info: ValidationInfo) -> str:
+        return validate_safe_identifier(v, f"RelationMappingDef.{info.field_name}")
+
+    @field_validator("property_columns")
+    @classmethod
+    def validate_property_columns(cls, v: dict[str, str]) -> dict[str, str]:
+        for rel_prop, col_name in v.items():
+            validate_safe_identifier(rel_prop, "RelationMappingDef.property_columns key")
+            validate_safe_identifier(col_name, f"RelationMappingDef.property_columns['{rel_prop}']")
+        return v
+
 
 class RelationDef(BaseModel):
     name: str
@@ -51,6 +121,12 @@ class RelationDef(BaseModel):
     to_object: str
     description: str
     properties: list[PropertyDef] = Field(default_factory=list)
+    mapping: RelationMappingDef | None = None
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: str) -> str:
+        return validate_safe_identifier(v, "RelationDef.name")
 
 
 class RelationsFile(BaseModel):
@@ -58,6 +134,15 @@ class RelationsFile(BaseModel):
     description: str
     max_traversal_hops: int = Field(ge=1, le=3)
     relations: list[RelationDef] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_unique_names(self) -> RelationsFile:
+        seen: set[str] = set()
+        for rel in self.relations:
+            if rel.name in seen:
+                raise ValueError(f"Duplicate relation name '{rel.name}'")
+            seen.add(rel.name)
+        return self
 
 
 class MetricDef(BaseModel):
@@ -71,9 +156,29 @@ class MetricDef(BaseModel):
     allowed_dimensions: list[str] = Field(min_length=1)
     pitfall_note: str
 
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: str) -> str:
+        return validate_safe_identifier(v, "MetricDef.name")
+
+    @field_validator("source_table")
+    @classmethod
+    def validate_source_table(cls, v: str) -> str:
+        return validate_safe_table_name(v, "MetricDef.source_table")
+
+    @field_validator("allowed_dimensions")
+    @classmethod
+    def validate_allowed_dimensions(cls, v: list[str]) -> list[str]:
+        for dim in v:
+            validate_safe_identifier(dim, "MetricDef.allowed_dimensions")
+        return v
+
     @model_validator(mode="after")
     def validate_sql_expression(self) -> MetricDef:
-        sqlglot.parse_one(self.sql_expression, read="postgres")
+        try:
+            sqlglot.parse_one(self.sql_expression, read="postgres")
+        except SqlglotError as exc:
+            raise ValueError(f"Invalid sql_expression '{self.sql_expression}': {exc}") from exc
         return self
 
 
@@ -81,6 +186,15 @@ class MetricsFile(BaseModel):
     version: str
     description: str
     metrics: list[MetricDef] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_unique_names(self) -> MetricsFile:
+        seen: set[str] = set()
+        for metric in self.metrics:
+            if metric.name in seen:
+                raise ValueError(f"Duplicate metric name '{metric.name}'")
+            seen.add(metric.name)
+        return self
 
 
 class ActionParamDef(BaseModel):
