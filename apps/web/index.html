@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>DataAgent-Ontology · 智能手机制造本体工作台</title>
-  <link rel="stylesheet" href="/static/styles.css?v=1.2.1" />
+  <link rel="stylesheet" href="/static/styles.css?v=1.3.0" />
 </head>
 <body>
   <!-- Top Engineering Header -->
@@ -142,7 +142,7 @@
       </form>
     </section>
 
-    <!-- Right Pane: 4-Tab Ontology Explorer -->
+    <!-- Right Pane: 6-Tab Ontology Explorer & Studio -->
     <section class="pane pane-right">
       <div class="tabs-bar">
         <button class="tab-btn active" data-tab="graph">本体知识图谱</button>
@@ -150,6 +150,7 @@
         <button class="tab-btn" data-tab="actions">受控 Action 审批台 <span id="tab-action-count" class="count-pill">0</span></button>
         <button class="tab-btn" data-tab="evals">EDD 评测看板</button>
         <button class="tab-btn" data-tab="traces">Trace 与纠偏</button>
+        <button class="tab-btn" data-tab="studio">本体建模工坊 (Studio) <span id="tab-studio-badge" class="count-pill studio-tab-pill" style="display:none;">0</span></button>
       </div>
 
       <!-- TAB 1: Live Neo4j Ontology Graph -->
@@ -241,10 +242,126 @@
           <div id="traces-list" class="stack-list"></div>
         </div>
       </div>
+
+      <!-- TAB 6: Ontology Studio (Visual Modeling & Warehouse Mapping Workbench) -->
+      <div id="tab-studio" class="tab-panel">
+        <!-- Studio Top Toolbar -->
+        <div id="studio-toolbar" class="studio-toolbar">
+          <div class="studio-toolbar-left">
+            <span id="studio-status-badge" class="kpi-badge badge-green">已认证</span>
+            <span id="studio-counts-mini" class="studio-counts-mini">加载中...</span>
+          </div>
+          <div class="studio-toolbar-actions">
+            <button id="btn-studio-refresh-schema" type="button" class="btn-small" title="从 PostgreSQL 探查 gold/silver 表结构与样本">↻ 刷新数仓 Schema</button>
+            <button id="btn-studio-ai-draft" type="button" class="btn-small studio-btn-ai" title="基于左侧勾选的 PG 数仓表生成 AI 本体 DRAFT 草案">✨ AI 生成本体草案</button>
+            <button id="btn-studio-new-obj" type="button" class="btn-small">＋ 新建对象</button>
+            <button id="btn-studio-new-rel" type="button" class="btn-small">＋ 新建关系</button>
+            <button id="btn-studio-new-metric" type="button" class="btn-small">＋ 新建指标</button>
+            <button id="btn-studio-validate" type="button" class="btn-small studio-btn-validate">✓ 校验并预览 Diff</button>
+            <button id="btn-studio-sync-neo4j" type="button" class="btn-small studio-btn-sync" title="声明式无损 MERGE 增量同步已认证本体入 Neo4j">⚡ 同步入 Neo4j</button>
+            <button id="btn-studio-expand" type="button" class="btn-small" title="切换全宽建模工坊 / 恢复双栏">⛶ 全宽</button>
+          </div>
+        </div>
+
+        <!-- Inline AI Draft Prompt Bar (Hidden by default) -->
+        <div id="studio-ai-bar" class="studio-ai-bar" hidden>
+          <div class="studio-ai-bar-head">
+            <span class="studio-ai-title">✨ AI 生成本体草案（仅输出 DRAFT 草案，绝不直接写入 YAML）</span>
+            <span id="studio-ai-selected-info" class="muted">已选 0 张表</span>
+          </div>
+          <div class="studio-ai-bar-row">
+            <input
+              id="studio-ai-hint"
+              type="text"
+              class="studio-input"
+              placeholder="可选建模提示，例如：将选中表建模为供应商/缺陷对象，补充 mapping 与指标过滤口径..."
+            />
+            <button id="btn-studio-ai-run" type="button" class="btn-primary studio-btn-sm">生成 DRAFT 草案</button>
+            <button id="btn-studio-ai-cancel" type="button" class="btn-small">收起</button>
+          </div>
+        </div>
+
+        <!-- 3-Column Studio Workbench -->
+        <div id="studio-workbench" class="studio-workbench">
+          <!-- Left Drawer: PG Warehouse Schema Explorer -->
+          <aside id="studio-schema-drawer" class="studio-drawer">
+            <div class="studio-pane-head">
+              <div class="studio-pane-title-row">
+                <span class="studio-pane-title">PG 数仓 Schema</span>
+                <span id="studio-schema-sel-count" class="studio-mini-pill">0 已选</span>
+              </div>
+              <input
+                id="studio-schema-search"
+                type="text"
+                class="studio-search-input"
+                placeholder="筛选 gold / silver 表名..."
+              />
+            </div>
+            <div id="studio-schema-error" class="studio-offline-note" hidden></div>
+            <div id="studio-schema-list" class="studio-schema-list">
+              <div class="studio-empty-hint">切换到本页签后自动探查 PG <code>gold</code> / <code>silver</code> 表结构...</div>
+            </div>
+          </aside>
+
+          <!-- Center Main Area: Native SVG Meta-Model Canvas + Bottom Metrics Drawer -->
+          <div id="studio-center" class="studio-center">
+            <div class="studio-canvas-bar">
+              <div class="studio-legend">
+                <span class="studio-leg-item"><span class="studio-leg-box solid"></span>已认证</span>
+                <span class="studio-leg-item"><span class="studio-leg-box draft"></span>修改/DRAFT</span>
+                <span class="studio-leg-item"><span class="studio-leg-line mapped"></span>已映射</span>
+                <span class="studio-leg-item"><span class="studio-leg-line unmapped"></span>未映射</span>
+              </div>
+              <div class="studio-canvas-ctrls">
+                <button id="btn-studio-toggle-schema" type="button" class="btn-small" title="折叠/展开左侧数仓抽屉">◧ 数仓</button>
+                <button id="btn-studio-auto-layout" type="button" class="btn-small" title="按拓扑层级重新排布对象卡片">自动排布</button>
+                <button id="btn-studio-reset-view" type="button" class="btn-small" title="重置缩放和平移视角">重置视角</button>
+              </div>
+            </div>
+            <div id="studio-svg-stage" class="studio-svg-stage">
+              <svg id="studio-svg" width="100%" height="100%"></svg>
+              <div class="graph-hint">拖拽卡片调整布局 · 滚轮缩放 · 点击节点或关系边编辑</div>
+            </div>
+
+            <!-- Collapsible Bottom Metrics Drawer -->
+            <div id="studio-metrics-drawer" class="studio-metrics-drawer">
+              <div class="studio-metrics-head">
+                <button id="btn-studio-metrics-toggle" type="button" class="studio-metrics-toggle">
+                  <span id="studio-metrics-arrow">▾</span>
+                  <span>指标口径列表 (Metrics · <strong id="studio-metrics-count">0</strong>)</span>
+                </button>
+                <button id="btn-studio-metrics-add" type="button" class="btn-small">＋ 新建指标</button>
+              </div>
+              <div id="studio-metrics-body" class="studio-metrics-body"></div>
+            </div>
+          </div>
+
+          <!-- Right Panel: Inspector / AI DRAFT Review / Validate & Certify -->
+          <aside id="studio-right" class="studio-right">
+            <div class="studio-subtabs">
+              <button type="button" class="studio-subtab active" data-studio-view="inspector">属性检查器</button>
+              <button type="button" class="studio-subtab" data-studio-view="drafts">
+                AI DRAFT 审核 <span id="studio-draft-count" class="count-pill">0</span>
+              </button>
+              <button type="button" class="studio-subtab" data-studio-view="validate">
+                校验与认证 <span id="studio-val-dot" class="studio-val-dot"></span>
+              </button>
+            </div>
+
+            <div id="studio-view-inspector" class="studio-subpanel active"></div>
+            <div id="studio-view-drafts" class="studio-subpanel"></div>
+            <div id="studio-view-validate" class="studio-subpanel"></div>
+          </aside>
+        </div>
+
+        <!-- Native HTML Datalists for PG Table & Column Autocomplete -->
+        <datalist id="dl-studio-tables"></datalist>
+        <datalist id="dl-studio-columns"></datalist>
+      </div>
     </section>
   </main>
 
   <div id="toast" class="toast" aria-live="polite"></div>
-  <script src="/static/app.js?v=1.2.1"></script>
+  <script src="/static/app.js?v=1.3.0"></script>
 </body>
 </html>
