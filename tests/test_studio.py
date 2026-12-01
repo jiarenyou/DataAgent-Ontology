@@ -1004,3 +1004,427 @@ def test_fastapi_studio_endpoints(tmp_path: Path) -> None:
     css_resp = client.get("/static/styles.css")
     assert css_resp.status_code == 200
     assert ".studio-workbench" in css_resp.text
+
+
+# ---------------------------------------------------------------------------
+# 10. P0-1: AI draft normalization (string properties, dirty mapping, DRAFT)
+# ---------------------------------------------------------------------------
+def test_generate_ai_draft_normalizes_string_properties_and_dirty_mapping() -> None:
+    reg = load_ontology()
+    settings = Settings(llm_api_key="test-key")
+    table_schemas = [
+        {
+            "full_name": "gold.dim_equipment_spec",
+            "schema": "gold",
+            "table": "dim_equipment_spec",
+            "comment": "设备工艺规格维表",
+            "primary_keys": ["spec_id"],
+            "foreign_keys": [
+                {
+                    "column": "machine_id",
+                    "ref_table": "gold.dim_machine",
+                    "ref_column": "machine_id",
+                }
+            ],
+            "columns": [
+                {
+                    "name": "spec_id",
+                    "data_type": "character varying",
+                    "nullable": False,
+                    "comment": "规格编码",
+                    "is_pk": True,
+                },
+                {
+                    "name": "machine_id",
+                    "data_type": "text",
+                    "nullable": False,
+                    "comment": "设备编码",
+                    "is_pk": False,
+                },
+                {
+                    "name": "upper_limit",
+                    "data_type": "numeric",
+                    "nullable": True,
+                    "comment": "上限值",
+                    "is_pk": False,
+                },
+                {
+                    "name": "sample_count",
+                    "data_type": "integer",
+                    "nullable": True,
+                    "comment": "样本数",
+                    "is_pk": False,
+                },
+                {
+                    "name": "is_active",
+                    "data_type": "boolean",
+                    "nullable": False,
+                    "comment": "是否生效",
+                    "is_pk": False,
+                },
+            ],
+            "sample_rows": [],
+        }
+    ]
+
+    noisy_llm_json = """
+    {
+      "objects": [
+        {
+          "name": "EquipmentSpec",
+          "display_name": "设备工艺规格",
+          "primary_key": "spec_id",
+          "gold_table": "gold.dim_equipment_spec",
+          "neo4j_label": "EquipmentSpec",
+          "description": "设备工艺规格参数",
+          "properties": ["spec_id", "machine_id", "upper_limit", "sample_count", "is_active"],
+          "status": "CERTIFIED",
+          "confidence": 0.9,
+          "rationale": "String properties returned by LLM"
+        }
+      ],
+      "relations": [
+        {
+          "name": "HAS_SPEC_DIRTY",
+          "from_object": "Machine",
+          "to_object": "EquipmentSpec",
+          "description": "脏 mapping 字符串测试",
+          "properties": ["machine_id"],
+          "mapping": "gold.dim_equipment_spec.machine_id",
+          "status": "APPROVED",
+          "confidence": 0.8,
+          "rationale": "Dirty string mapping"
+        },
+        {
+          "name": "HAS_SPEC_SELF_COL",
+          "from_object": "Machine",
+          "to_object": "EquipmentSpec",
+          "description": "同列自指映射测试",
+          "properties": [],
+          "mapping": {
+            "source_table": "gold.dim_equipment_spec",
+            "from_column": "machine_id",
+            "to_column": "machine_id",
+            "property_columns": {}
+          },
+          "status": "PUBLISHED",
+          "confidence": 0.78,
+          "rationale": "Same column self-ref"
+        }
+      ],
+      "metrics": [
+        {
+          "name": "empty_filter_metric",
+          "display_name": "空过滤指标",
+          "unit": "count",
+          "description": "缺少强制过滤条件",
+          "source_table": "gold.dim_equipment_spec",
+          "sql_expression": "COUNT(*)",
+          "mandatory_filters": [],
+          "allowed_dimensions": ["machine_id"],
+          "pitfall_note": "test",
+          "status": "CERTIFIED"
+        }
+      ]
+    }
+    """
+
+    res = generate_ai_draft(
+        settings=settings,
+        table_schemas=table_schemas,
+        existing_ontology=reg,
+        user_hint="为设备工艺规格建对象",
+        client=_mock_llm_client(content=noisy_llm_json),
+    )
+
+    assert res["status"] == "DRAFT"
+    obj = res["draft"]["objects"][0]
+    assert obj["status"] == "DRAFT"
+    assert obj["valid"] is True
+    props_by_name = {p["name"]: p for p in obj["properties"]}
+    assert props_by_name["spec_id"] == {
+        "name": "spec_id",
+        "type": "string",
+        "description": "规格编码",
+    }
+    assert props_by_name["upper_limit"]["type"] == "float"
+    assert props_by_name["sample_count"]["type"] == "integer"
+    assert props_by_name["is_active"]["type"] == "boolean"
+    assert any("properties" in w for w in obj["warnings"])
+
+    rel_dirty, rel_self_col = res["draft"]["relations"]
+    assert rel_dirty["status"] == "DRAFT"
+    assert rel_dirty["mapping"] is None
+    assert rel_dirty["valid"] is True
+    assert rel_dirty["properties"] == [
+        {"name": "machine_id", "type": "string", "description": "machine_id"}
+    ]
+    assert any("mapping" in w for w in rel_dirty["warnings"])
+
+    assert rel_self_col["status"] == "DRAFT"
+    assert rel_self_col["mapping"] is None
+    assert rel_self_col["valid"] is True
+    assert any("同列自指" in w for w in rel_self_col["warnings"])
+
+    metric = res["draft"]["metrics"][0]
+    assert metric["status"] == "DRAFT"
+    assert metric["valid"] is False
+    assert any("mandatory_filters" in w for w in metric["warnings"])
+
+
+# ---------------------------------------------------------------------------
+# 11. P0-2: Atomic write rollback on mid-write failure or post-write load failure
+# ---------------------------------------------------------------------------
+def test_certify_and_write_ontology_rolls_back_on_partial_write_and_load_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import dataagent_ontology.studio_service as studio_mod
+
+    ont_dir = _copy_ontology_dir(tmp_path)
+    backup_root = tmp_path / "backups"
+    orig_bytes = {
+        fname: (ont_dir / fname).read_bytes()
+        for fname in ("objects.yaml", "relations.yaml", "metrics.yaml")
+    }
+    exported = export_studio_ontology(ont_dir)
+    good_cand = {
+        "objects": copy.deepcopy(exported["objects"]) + [_sample_new_object()],
+        "relations": copy.deepcopy(exported["relations"]) + [_sample_new_relation()],
+        "metrics": copy.deepcopy(exported["metrics"]),
+    }
+
+    # Case A: Fail while writing the 2nd YAML file (relations.yaml)
+    real_atomic_write = studio_mod._atomic_write_text
+    call_count = 0
+
+    def _fail_second_write(target_path: Path, content: str) -> None:
+        nonlocal call_count
+        call_count += 1
+        if call_count == 2:
+            raise OSError("simulated disk full on relations.yaml")
+        real_atomic_write(target_path, content)
+
+    monkeypatch.setattr(studio_mod, "_atomic_write_text", _fail_second_write)
+    with pytest.raises(ValueError, match="rolled back"):
+        certify_and_write_ontology(
+            good_cand,
+            ontology_dir=ont_dir,
+            backup_root=backup_root,
+            check_db=False,
+        )
+    monkeypatch.setattr(studio_mod, "_atomic_write_text", real_atomic_write)
+
+    for fname, before in orig_bytes.items():
+        assert (ont_dir / fname).read_bytes() == before
+
+    # Case B: All 3 files write, but post-write load_ontology raises an error
+    def _fail_post_load(_dir: Path = ONTOLOGY_DIR) -> object:
+        raise RuntimeError("simulated post-write verification failure")
+
+    monkeypatch.setattr(studio_mod, "load_ontology", _fail_post_load)
+    with pytest.raises(ValueError, match="rolled back"):
+        certify_and_write_ontology(
+            good_cand,
+            ontology_dir=ont_dir,
+            backup_root=backup_root,
+            check_db=False,
+        )
+
+    for fname, before in orig_bytes.items():
+        assert (ont_dir / fname).read_bytes() == before
+
+
+# ---------------------------------------------------------------------------
+# 12. P0-3 & P1-1: Machine ALARM protection, batch_size slicing & merged_count
+# ---------------------------------------------------------------------------
+class _CountingNeo4jResult:
+    def __init__(self, merged_count: int) -> None:
+        self._merged_count = merged_count
+
+    def single(self) -> dict[str, int]:
+        return {"merged_count": self._merged_count}
+
+
+class _CountingNeo4jSession:
+    def __init__(self, rel_counts: list[int]) -> None:
+        self.calls: list[tuple[str, dict]] = []
+        self._rel_counts = list(rel_counts)
+
+    def __enter__(self) -> _CountingNeo4jSession:
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        return None
+
+    def run(self, cypher: str, **kwargs: object) -> object:
+        self.calls.append((cypher, dict(kwargs)))
+        if "RETURN count(r) AS merged_count" in cypher:
+            cnt = self._rel_counts.pop(0) if self._rel_counts else 0
+            return _CountingNeo4jResult(cnt)
+        return []
+
+
+def test_declarative_sync_machine_alarm_protection_batching_and_merged_count(
+    tmp_path: Path,
+) -> None:
+    ont_dir = _copy_ontology_dir(tmp_path)
+    exported = export_studio_ontology(ont_dir)
+    cand = {
+        "objects": exported["objects"] + [_sample_new_object()],
+        "relations": exported["relations"] + [_sample_new_relation()],
+        "metrics": exported["metrics"],
+    }
+    certify_and_write_ontology(
+        cand,
+        ontology_dir=ont_dir,
+        check_db=True,
+        db_schema_map=_full_db_schema_map(),
+    )
+    reg = load_ontology(ont_dir)
+
+    schema_rows = [
+        ("gold", "dim_machine", "machine_id"),
+        ("gold", "dim_machine", "machine_name"),
+        ("gold", "dim_machine", "status"),
+        ("gold", "dim_test_fixture", "fixture_code"),
+        ("gold", "dim_test_fixture", "fixture_name"),
+        ("gold", "dim_test_fixture", "machine_id"),
+        ("gold", "dim_test_fixture", "slot_no"),
+    ]
+    data_by_table = {
+        "gold.dim_machine": [
+            {"machine_id": f"M-{i:02d}", "machine_name": f"Machine {i}", "status": "ACTIVE"}
+            for i in range(1, 6)
+        ],
+        "gold.dim_test_fixture": [
+            {
+                "fixture_code": f"FIX-{i:03d}",
+                "fixture_name": f"Fixture {i}",
+                "machine_id": f"M-{i:02d}",
+                "slot_no": i,
+            }
+            for i in range(1, 6)
+        ],
+    }
+
+    pg_conn = _FakeSyncConn(_FakeSyncCursor(schema_rows, data_by_table))
+    # 5 PG relation rows split into 3 batches (2 + 2 + 1); Neo4j actually merges 1 + 1 + 1 = 3
+    neo_session = _CountingNeo4jSession(rel_counts=[1, 1, 1])
+    neo_driver = _RecordingNeo4jDriver(neo_session)  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError, match="batch_size"):
+        run_declarative_incremental_sync(
+            settings=Settings(llm_api_key="test-key"),
+            ontology=reg,
+            neo4j_driver=neo_driver,
+            object_names=["Machine"],
+            relation_names=[],
+            pg_conn=pg_conn,
+            batch_size=0,
+        )
+
+    res = run_declarative_incremental_sync(
+        settings=Settings(llm_api_key="test-key"),
+        ontology=reg,
+        neo4j_driver=neo_driver,
+        object_names=["Machine"],
+        relation_names=["INSTALLED_ON"],
+        pg_conn=pg_conn,
+        batch_size=2,
+    )
+
+    assert res["synced_objects"] == {"Machine": 5}
+    assert res["synced_relations"] == {"INSTALLED_ON": 3}
+
+    machine_merge_calls = [
+        (cypher, kw)
+        for cypher, kw in neo_session.calls
+        if "MERGE (n:Machine {machine_id: row.machine_id})" in cypher
+    ]
+    assert len(machine_merge_calls) == 3  # 5 rows / batch_size=2 -> 3 batches
+    assert [len(kw["rows"]) for _, kw in machine_merge_calls] == [2, 2, 1]
+    for cypher, _ in machine_merge_calls:
+        assert "prev_status = 'ALARM'" in cypher
+        assert "apoc" not in cypher.lower()
+        assert "DELETE" not in cypher.upper()
+
+    rel_merge_calls = [
+        (cypher, kw)
+        for cypher, kw in neo_session.calls
+        if "MERGE (a)-[r:INSTALLED_ON]->(b)" in cypher
+    ]
+    assert len(rel_merge_calls) == 3  # 5 rows / batch_size=2 -> 3 batches
+    assert [len(kw["rows"]) for _, kw in rel_merge_calls] == [2, 2, 1]
+    for cypher, _ in rel_merge_calls:
+        assert "RETURN count(r) AS merged_count" in cypher
+        assert "apoc" not in cypher.lower()
+        assert "DELETE" not in cypher.upper()
+
+
+# ---------------------------------------------------------------------------
+# 13. P1-2: /api/studio/certify returns HTTP 200 even if Neo4j sync raises
+# ---------------------------------------------------------------------------
+def test_fastapi_studio_certify_returns_200_when_neo4j_sync_fails(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project_root = str(Path(__file__).resolve().parents[1])
+    if project_root not in sys.path:
+        sys.path.insert(0, project_root)
+    import apps.api.server as server_mod
+
+    ont_dir = _copy_ontology_dir(tmp_path)
+    initial_ont = load_ontology(ont_dir)
+    fake_rt = AppRuntime(
+        settings=Settings(llm_api_key="test-key"),
+        ontology=initial_ont,
+        pg_store=SimpleNamespace(ontology=initial_ont),  # type: ignore[arg-type]
+        neo4j_store=MagicMock(),
+        rag_store=MagicMock(),
+        action_store=SimpleNamespace(ontology=initial_ont),  # type: ignore[arg-type]
+        ontology_dir=ont_dir,
+    )
+
+    def _boom_sync(**_kwargs: object) -> dict:
+        raise RuntimeError("Neo4j bolt connection refused")
+
+    monkeypatch.setattr(server_mod, "run_declarative_incremental_sync", _boom_sync)
+
+    app = server_mod.create_app(ontology_dir=ont_dir, runtime=fake_rt)
+    client = TestClient(app)
+    ont_data = client.get("/api/studio/ontology").json()
+    payload = {
+        "objects": ont_data["objects"] + [_sample_new_object()],
+        "relations": ont_data["relations"] + [_sample_new_relation()],
+        "metrics": ont_data["metrics"],
+        "check_db": False,
+        "sync_neo4j": True,
+    }
+
+    resp = client.post("/api/studio/certify", json=payload)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["certified"] is True
+    assert body["sync_result"]["status"] == "failed"
+    assert "Neo4j bolt connection refused" in body["sync_result"]["error"]
+    assert "TestFixture" in fake_rt.ontology.objects
+
+
+# ---------------------------------------------------------------------------
+# 14. P1-3: Strip ANSI escape sequences from sqlglot validation error strings
+# ---------------------------------------------------------------------------
+def test_validate_candidate_ontology_strips_ansi_from_sqlglot_errors() -> None:
+    exported = export_studio_ontology(ONTOLOGY_DIR)
+    for bad_sql in ("DELETE FROM gold.fact_production_daily", "SUM(;;;)"):
+        cand = {
+            "objects": copy.deepcopy(exported["objects"]),
+            "relations": copy.deepcopy(exported["relations"]),
+            "metrics": copy.deepcopy(exported["metrics"]),
+        }
+        cand["metrics"][0]["sql_expression"] = bad_sql
+        res = validate_candidate_ontology(cand, ontology_dir=ONTOLOGY_DIR, check_db=False)
+        assert res["valid"] is False
+        assert res["errors"]
+        for err in res["errors"]:
+            assert "\x1b[" not in err, f"Found ANSI escape code in error: {err!r}"

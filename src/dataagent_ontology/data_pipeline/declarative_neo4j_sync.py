@@ -100,6 +100,35 @@ def _select_table_rows(
     return out
 
 
+def _iter_batches(rows: list[dict[str, Any]], batch_size: int) -> list[list[dict[str, Any]]]:
+    return [rows[idx : idx + batch_size] for idx in range(0, len(rows), batch_size)]
+
+
+def _extract_merged_count(result: Any, fallback: int) -> int:
+    if result is None:
+        return fallback
+    single_fn = getattr(result, "single", None)
+    if callable(single_fn):
+        record = single_fn()
+        if record is None:
+            return 0
+        if isinstance(record, dict):
+            val = record.get("merged_count")
+        else:
+            try:
+                val = record["merged_count"]
+            except (KeyError, IndexError, TypeError):
+                val = None
+        return int(val) if val is not None else 0
+    if isinstance(result, (list, tuple)):
+        if not result:
+            return fallback
+        first = result[0]
+        if isinstance(first, dict) and "merged_count" in first:
+            return int(first["merged_count"])
+    return fallback
+
+
 def run_declarative_incremental_sync(
     settings: Settings,
     ontology: OntologyRegistry,
@@ -107,8 +136,12 @@ def run_declarative_incremental_sync(
     object_names: list[str] | None = None,
     relation_names: list[str] | None = None,
     pg_conn: Any | None = None,
+    batch_size: int = 2000,
 ) -> dict[str, Any]:
     """Incrementally MERGE certified Ontology objects and mapped relations into Neo4j."""
+    if not isinstance(batch_size, int) or isinstance(batch_size, bool) or batch_size < 1:
+        raise ValueError(f"batch_size must be an integer >= 1, got {batch_size!r}")
+
     if object_names is not None:
         unknown_objs = [name for name in object_names if name not in ontology.objects]
         if unknown_objs:
@@ -185,13 +218,28 @@ def run_declarative_incremental_sync(
                     f"REQUIRE n.{obj.primary_key} IS UNIQUE"
                 )
                 if valid_rows:
-                    merge_node_cypher = (
-                        f"UNWIND $rows AS row\n"
-                        f"MERGE (n:{obj.neo4j_label} "
-                        f"{{{obj.primary_key}: row.{obj.primary_key}}})\n"
-                        f"SET n += row"
-                    )
-                    session.run(merge_node_cypher, rows=valid_rows)
+                    protect_alarm = (
+                        obj.neo4j_label == "Machine" or obj.name == "Machine"
+                    ) and "status" in select_cols
+                    if protect_alarm:
+                        merge_node_cypher = (
+                            f"UNWIND $rows AS row\n"
+                            f"MERGE (n:{obj.neo4j_label} "
+                            f"{{{obj.primary_key}: row.{obj.primary_key}}})\n"
+                            f"WITH n, row, n.status AS prev_status\n"
+                            f"SET n += row\n"
+                            f"SET n.status = CASE WHEN prev_status = 'ALARM' "
+                            f"THEN prev_status ELSE row.status END"
+                        )
+                    else:
+                        merge_node_cypher = (
+                            f"UNWIND $rows AS row\n"
+                            f"MERGE (n:{obj.neo4j_label} "
+                            f"{{{obj.primary_key}: row.{obj.primary_key}}})\n"
+                            f"SET n += row"
+                        )
+                    for batch in _iter_batches(valid_rows, batch_size):
+                        session.run(merge_node_cypher, rows=batch)
                 synced_objects[obj.name] = len(valid_rows)
 
             # 2. Lossless relationship MERGE (mapped relations only)
@@ -253,18 +301,22 @@ def run_declarative_incremental_sync(
                         }
                     )
 
+                merged_total = 0
                 if edge_rows:
-                    session.run(
+                    merge_rel_cypher = (
                         f"UNWIND $rows AS row\n"
                         f"MATCH (a:{from_obj.neo4j_label} "
                         f"{{{from_obj.primary_key}: row._from_id}})\n"
                         f"MATCH (b:{to_obj.neo4j_label} "
                         f"{{{to_obj.primary_key}: row._to_id}})\n"
                         f"MERGE (a)-[r:{rel.name}]->(b)\n"
-                        f"SET r += row._props",
-                        rows=edge_rows,
+                        f"SET r += row._props\n"
+                        f"RETURN count(r) AS merged_count"
                     )
-                synced_relations[rel.name] = len(edge_rows)
+                    for batch in _iter_batches(edge_rows, batch_size):
+                        run_res = session.run(merge_rel_cypher, rows=batch)
+                        merged_total += _extract_merged_count(run_res, fallback=len(batch))
+                synced_relations[rel.name] = merged_total
     finally:
         if own_pg:
             active_pg.close()

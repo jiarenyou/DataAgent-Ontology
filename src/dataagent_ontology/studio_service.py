@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import tempfile
+import threading
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -38,12 +39,15 @@ from dataagent_ontology.ontology_loader import (
     ObjectsFile,
     OntologyRegistry,
     RelationDef,
+    RelationMappingDef,
     RelationsFile,
     load_ontology,
 )
 
 ALLOWED_WAREHOUSE_SCHEMAS = frozenset({"gold", "silver"})
 MAX_SAMPLE_LIMIT = 5
+_CERTIFY_WRITE_LOCK = threading.Lock()
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*m")
 
 _DRAFT_TRANSIENT_KEYS = frozenset(
     {"status", "confidence", "rationale", "valid", "warnings", "is_draft", "x", "y"}
@@ -419,6 +423,10 @@ def _has_semicolon_token(sql_fragment: str) -> bool:
     return any(tok.token_type == TokenType.SEMICOLON for tok in tokens)
 
 
+def _strip_ansi(text: str) -> str:
+    return _ANSI_ESCAPE_RE.sub("", text)
+
+
 def _validate_metric_sql_expression(metric_name: str, expr_sql: str) -> list[str]:
     label = f"Metric '{metric_name}' sql_expression"
     if not isinstance(expr_sql, str) or not expr_sql.strip():
@@ -430,7 +438,7 @@ def _validate_metric_sql_expression(metric_name: str, expr_sql: str) -> list[str
     try:
         parsed_expr = sqlglot.parse_one(expr_sql, read="postgres")
     except Exception as exc:  # noqa: BLE001
-        return [f"{label}: failed to parse PostgreSQL expression: {exc}"]
+        return [f"{label}: failed to parse PostgreSQL expression: {_strip_ansi(str(exc))}"]
 
     if isinstance(parsed_expr, _FORBIDDEN_SQL_NODES):
         errors.append(f"{label}: forbidden SQL statement '{type(parsed_expr).__name__}'.")
@@ -439,7 +447,7 @@ def _validate_metric_sql_expression(metric_name: str, expr_sql: str) -> list[str
     try:
         wrapped = sqlglot.parse(f"SELECT {expr_sql} FROM _studio_check", read="postgres")
     except Exception as exc:  # noqa: BLE001
-        errors.append(f"{label}: invalid SELECT projection syntax: {exc}")
+        errors.append(f"{label}: invalid SELECT projection syntax: {_strip_ansi(str(exc))}")
         return errors
 
     if len(wrapped) != 1 or wrapped[0] is None or not isinstance(wrapped[0], exp.Select):
@@ -464,7 +472,7 @@ def _validate_metric_filter(metric_name: str, flt_sql: str) -> list[str]:
     try:
         parsed_flt = sqlglot.parse_one(flt_sql, read="postgres")
     except Exception as exc:  # noqa: BLE001
-        return [f"{label}: failed to parse PostgreSQL predicate: {exc}"]
+        return [f"{label}: failed to parse PostgreSQL predicate: {_strip_ansi(str(exc))}"]
 
     if isinstance(parsed_flt, _FORBIDDEN_SQL_NODES):
         errors.append(f"{label}: forbidden SQL statement '{type(parsed_flt).__name__}'.")
@@ -473,7 +481,7 @@ def _validate_metric_filter(metric_name: str, flt_sql: str) -> list[str]:
     try:
         wrapped = sqlglot.parse(f"SELECT 1 FROM _studio_check WHERE ({flt_sql})", read="postgres")
     except Exception as exc:  # noqa: BLE001
-        errors.append(f"{label}: invalid WHERE predicate syntax: {exc}")
+        errors.append(f"{label}: invalid WHERE predicate syntax: {_strip_ansi(str(exc))}")
         return errors
 
     if len(wrapped) != 1 or wrapped[0] is None or not isinstance(wrapped[0], exp.Select):
@@ -501,6 +509,134 @@ def _fetch_db_schema_map(pg_dsn: str) -> dict[str, set[str]]:
                 full = f"{schema_name}.{table_name}"
                 schema_map.setdefault(full, set()).add(str(col_name))
     return schema_map
+
+
+def _pg_type_to_property_type(pg_type: str | None) -> str:
+    """Map PostgreSQL data_type strings to PropertyDef.type strings."""
+    raw = str(pg_type or "").strip().lower()
+    if not raw:
+        return "string"
+    if "bool" in raw:
+        return "boolean"
+    if "timestamp" in raw:
+        return "datetime"
+    if raw == "date":
+        return "date"
+    if "int" in raw or "serial" in raw:
+        return "integer"
+    if any(tok in raw for tok in ("numeric", "decimal", "real", "double", "float")):
+        return "float"
+    return "string"
+
+
+def _build_table_col_meta(
+    table_schemas: list[dict[str, Any]],
+) -> dict[str, dict[str, dict[str, Any]]]:
+    col_meta: dict[str, dict[str, dict[str, Any]]] = {}
+    for tbl in table_schemas:
+        full_name = tbl.get("full_name")
+        if not full_name:
+            continue
+        cols: dict[str, dict[str, Any]] = {}
+        for col in tbl.get("columns", []):
+            col_name = str(col.get("name") or "").strip()
+            if not col_name:
+                continue
+            comment = str(col.get("comment") or "").strip()
+            cols[col_name] = {
+                "name": col_name,
+                "type": _pg_type_to_property_type(col.get("data_type")),
+                "description": comment or col_name,
+            }
+        col_meta[str(full_name)] = cols
+    return col_meta
+
+
+def _normalize_properties_list(
+    raw_props: Any,
+    table_name: str | None,
+    table_col_meta: dict[str, dict[str, dict[str, Any]]],
+    primary_key: str | None = None,
+) -> tuple[list[Any], list[str]]:
+    """Normalize string-list or partial-dict properties into PropertyDef-compatible dicts."""
+    if not isinstance(raw_props, list):
+        return [], []
+
+    cols_for_table = table_col_meta.get(table_name or "", {})
+    normalized: list[Any] = []
+    seen_names: set[str] = set()
+    converted_strings: list[str] = []
+    completed_fields: list[str] = []
+    notes: list[str] = []
+
+    for entry in raw_props:
+        if isinstance(entry, str):
+            col_name = entry.strip()
+            if not col_name or col_name in seen_names:
+                continue
+            meta = cols_for_table.get(col_name)
+            normalized.append(
+                {
+                    "name": col_name,
+                    "type": meta["type"] if meta else "string",
+                    "description": meta["description"] if meta else col_name,
+                }
+            )
+            seen_names.add(col_name)
+            converted_strings.append(col_name)
+        elif isinstance(entry, dict):
+            prop = dict(entry)
+            col_name = str(prop.get("name") or "").strip()
+            if col_name:
+                if col_name in seen_names:
+                    continue
+                seen_names.add(col_name)
+                meta = cols_for_table.get(col_name)
+                prop["name"] = col_name
+                if not isinstance(prop.get("type"), str) or not str(prop.get("type")).strip():
+                    prop["type"] = meta["type"] if meta else "string"
+                    completed_fields.append(f"{col_name}.type")
+                if (
+                    not isinstance(prop.get("description"), str)
+                    or not str(prop.get("description")).strip()
+                ):
+                    prop["description"] = meta["description"] if meta else col_name
+                    completed_fields.append(f"{col_name}.description")
+                if prop.get("enum") is not None and not isinstance(prop.get("enum"), list):
+                    prop.pop("enum", None)
+            normalized.append(prop)
+        else:
+            normalized.append(entry)
+
+    if primary_key and primary_key not in seen_names and primary_key in cols_for_table:
+        meta = cols_for_table[primary_key]
+        normalized.insert(
+            0,
+            {
+                "name": primary_key,
+                "type": meta["type"],
+                "description": meta["description"],
+            },
+        )
+        notes.append(f"已自动补充缺失的主键属性 '{primary_key}' 到 properties。")
+
+    if converted_strings:
+        notes.append(
+            f"已自动将字符串列表 properties ({', '.join(converted_strings)}) "
+            "规范化为 PropertyDef 对象列表。"
+        )
+    if completed_fields:
+        notes.append(
+            f"已基于数仓元数据自动补全属性字段：{', '.join(completed_fields)}。"
+        )
+    return normalized, notes
+
+
+def _format_first_validation_error(exc: ValidationError) -> str:
+    first = exc.errors()[0]
+    loc = ".".join(str(part) for part in first.get("loc", ()))
+    msg = _strip_ansi(str(first.get("msg", "validation error")))
+    return f"Schema validation error ({loc}): {msg}" if loc else f"Schema validation error: {msg}"
 
 
 def _build_draft_prompt(
@@ -547,25 +683,98 @@ def _build_draft_prompt(
         for t in table_schemas
     ]
 
+    schema_example = {
+        "objects": [
+            {
+                "name": "EquipmentSpec",
+                "display_name": "设备工艺规格",
+                "primary_key": "spec_id",
+                "gold_table": "gold.dim_equipment_spec",
+                "neo4j_label": "EquipmentSpec",
+                "description": "设备工艺参数红线与标准规格定义",
+                "properties": [
+                    {"name": "spec_id", "type": "string", "description": "规格唯一编码"},
+                    {"name": "machine_id", "type": "string", "description": "关联设备编码"},
+                    {"name": "upper_limit", "type": "float", "description": "参数上限红线"},
+                ],
+                "confidence": 0.92,
+                "rationale": "dim_equipment_spec has PK spec_id and FK machine_id.",
+            }
+        ],
+        "relations": [
+            {
+                "name": "HAS_SPEC",
+                "from_object": "Machine",
+                "to_object": "EquipmentSpec",
+                "description": "设备关联的工艺参数规格",
+                "properties": [],
+                "mapping": {
+                    "source_table": "gold.dim_equipment_spec",
+                    "from_column": "machine_id",
+                    "to_column": "spec_id",
+                    "property_columns": {},
+                },
+                "confidence": 0.9,
+                "rationale": "machine_id links Machine to EquipmentSpec.spec_id.",
+            }
+        ],
+        "metrics": [
+            {
+                "name": "active_spec_count",
+                "display_name": "生效规格数",
+                "unit": "count",
+                "description": "统计有效设备工艺规格条数",
+                "source_table": "gold.dim_equipment_spec",
+                "sql_expression": "COUNT(DISTINCT spec_id)",
+                "mandatory_filters": ["spec_id IS NOT NULL"],
+                "allowed_dimensions": ["machine_id"],
+                "pitfall_note": "仅统计存在有效 spec_id 的设备规格记录。",
+                "confidence": 0.85,
+                "rationale": "Counts distinct valid specs per machine.",
+            }
+        ],
+    }
+
     system_prompt = (
         "You are an Ontology Modeling Architect for an industrial DataAgent-Ontology platform. "
         "Given PostgreSQL gold/silver warehouse table schemas and the existing ontology registry, "
         "propose candidate Ontology Objects, Relations (with physical table mapping), and "
         "Governed Metrics.\n"
-        "STRICT RULES:\n"
-        "1. Return ONLY a single valid JSON object with keys: objects, relations, metrics.\n"
-        "2. ONLY reference tables and columns that actually exist in the provided table_schemas.\n"
-        "3. Identifiers must match ^[a-zA-Z_][a-zA-Z0-9_]*$ and tables must match "
-        "^(gold|silver)\\.[a-zA-Z_][a-zA-Z0-9_]*$.\n"
-        "4. Each object must include name, display_name, primary_key, gold_table, neo4j_label, "
-        "description, properties (including primary_key), confidence (0.0-1.0), rationale.\n"
-        "5. Each relation must include name, from_object, to_object, description, properties, "
-        "mapping ({source_table, from_column, to_column, property_columns}), confidence, "
-        "rationale.\n"
-        "6. Each metric must include name, display_name, unit, description, source_table, "
-        "sql_expression (read-only Postgres aggregate expression), mandatory_filters (non-empty), "
-        "allowed_dimensions (non-empty), pitfall_note, confidence, rationale.\n"
-        "7. Do not duplicate existing objects/relations/metrics unless refining them."
+        "STRICT OUTPUT SCHEMA & RULES:\n"
+        "1. Return ONLY a single valid JSON object with top-level keys: "
+        "`objects`, `relations`, `metrics` (use `[]` if none proposed for a section).\n"
+        "2. ONLY reference tables and columns that actually exist in `selected_table_schemas`.\n"
+        "3. Identifiers (`name`, `primary_key`, `neo4j_label`, property `name`, "
+        "`from_column`, `to_column`, `allowed_dimensions`, `property_columns` keys/values) "
+        "MUST match `^[a-zA-Z_][a-zA-Z0-9_]*$`. Table names (`gold_table`, `source_table`) "
+        "MUST match `^(gold|silver)\\.[a-zA-Z_][a-zA-Z0-9_]*$`.\n"
+        "4. `ObjectDef` schema: `{name, display_name, primary_key, gold_table, neo4j_label, "
+        "description, properties, confidence, rationale}`.\n"
+        "   - `properties` MUST be a non-empty array of PropertyDef objects: "
+        '`[{"name": "...", "type": "string|integer|float|boolean|date|datetime", '
+        '"description": "...", "enum": ["optional"]}]` (NEVER a list of bare strings).\n'
+        "   - `primary_key` MUST appear in `properties` and exist in `gold_table`.\n"
+        "5. `RelationDef` schema: `{name, from_object, to_object, description, properties, "
+        "mapping, confidence, rationale}`.\n"
+        "   - `properties` MUST be a list of PropertyDef objects (or `[]`).\n"
+        "   - `mapping` MUST be `null` or a JSON object `{source_table, from_column, to_column, "
+        "property_columns}` where `property_columns` is a dict `{rel_prop: table_col}`.\n"
+        "   - `mapping.from_column` MUST identify `from_object` primary key values and "
+        "`mapping.to_column` MUST identify `to_object` primary key values. "
+        "NEVER set `from_column == to_column` unless `from_object == to_object` (self-loop).\n"
+        "6. `MetricDef` schema: `{name, display_name, unit, description, source_table, "
+        "sql_expression, mandatory_filters, allowed_dimensions, pitfall_note, "
+        "confidence, rationale}`.\n"
+        "   - `sql_expression` MUST be a single read-only PostgreSQL aggregate expression.\n"
+        "   - `mandatory_filters` MUST be a non-empty array containing at least 1 valid SQL "
+        "WHERE predicate representing a real business/data-quality condition "
+        '(e.g. `"spec_id IS NOT NULL"` or `"status = \'ACTIVE\'"`, avoid trivial `"1 = 1"`).\n'
+        "   - `allowed_dimensions` MUST be a non-empty array of existing columns in "
+        "`source_table`.\n"
+        "   - `pitfall_note` MUST be a non-empty string.\n"
+        "7. Do not duplicate existing objects/relations/metrics unless refining them.\n\n"
+        "VALID JSON EXAMPLE:\n"
+        + json.dumps(schema_example, ensure_ascii=False, indent=2)
     )
 
     user_payload = {
@@ -664,6 +873,12 @@ def generate_ai_draft(
         for t in table_schemas
         if t.get("full_name")
     }
+    table_col_meta = _build_table_col_meta(table_schemas)
+    table_comments: dict[str, str] = {
+        str(t["full_name"]): str(t.get("comment") or "").strip()
+        for t in table_schemas
+        if t.get("full_name")
+    }
     top_warnings: list[str] = []
 
     raw_objects = parsed.get("objects") if isinstance(parsed.get("objects"), list) else []
@@ -679,22 +894,45 @@ def generate_ai_draft(
         item["status"] = "DRAFT"
         item["confidence"] = _clamp_confidence(item.get("confidence", 0.75))
         item["rationale"] = str(item.get("rationale") or "")
-        item_warnings: list[str] = []
+        item_errors: list[str] = []
+        item_notes: list[str] = []
+
+        gold_table = str(item.get("gold_table") or "").strip()
+        primary_key = str(item.get("primary_key") or "").strip() or None
+        if not item.get("neo4j_label") and item.get("name"):
+            item["neo4j_label"] = item["name"]
+        if not item.get("display_name") and item.get("name"):
+            item["display_name"] = item["name"]
+        if not item.get("description"):
+            item["description"] = table_comments.get(gold_table) or str(
+                item.get("display_name") or item.get("name") or ""
+            )
+
+        if "properties" in item:
+            norm_props, prop_notes = _normalize_properties_list(
+                item.get("properties"),
+                table_name=gold_table,
+                table_col_meta=table_col_meta,
+                primary_key=primary_key,
+            )
+            item["properties"] = norm_props
+            item_notes.extend(prop_notes)
 
         cleaned = _strip_transient_fields(item)
         try:
             obj = ObjectDef.model_validate(cleaned)
             draft_object_names.add(obj.name)
             if obj.gold_table not in schema_map:
-                item_warnings.append(f"Table '{obj.gold_table}' is not in selected table schemas.")
+                item_errors.append(f"Table '{obj.gold_table}' is not in selected table schemas.")
             elif obj.primary_key not in schema_map[obj.gold_table]:
-                item_warnings.append(
+                item_errors.append(
                     f"Primary key '{obj.primary_key}' not found in '{obj.gold_table}'."
                 )
         except ValidationError as exc:
-            item_warnings.append(f"Schema validation error: {exc.errors()[0]['msg']}")
+            item_errors.append(_format_first_validation_error(exc))
 
-        item["valid"] = len(item_warnings) == 0
+        item_warnings = list(dict.fromkeys(item_errors + item_notes))
+        item["valid"] = len(item_errors) == 0
         item["warnings"] = item_warnings
         top_warnings.extend(item_warnings)
         draft_objects.append(item)
@@ -708,18 +946,112 @@ def generate_ai_draft(
         item["status"] = "DRAFT"
         item["confidence"] = _clamp_confidence(item.get("confidence", 0.75))
         item["rationale"] = str(item.get("rationale") or "")
-        item_warnings = []
+        item_errors = []
+        item_notes = []
+
+        rel_name = str(item.get("name") or "?")
+        raw_mapping = item.get("mapping")
+        mapping_table: str | None = None
+        if raw_mapping is not None:
+            if not isinstance(raw_mapping, dict):
+                item["mapping"] = None
+                item_notes.append(
+                    f"关系 '{rel_name}' 的 mapping 格式非法（非字典），已安全降级置为 None，"
+                    "请人工补充物理映射。"
+                )
+            else:
+                src_tbl = raw_mapping.get("source_table")
+                from_col = raw_mapping.get("from_column")
+                to_col = raw_mapping.get("to_column")
+                if (
+                    not isinstance(src_tbl, str)
+                    or not src_tbl.strip()
+                    or not isinstance(from_col, str)
+                    or not from_col.strip()
+                    or not isinstance(to_col, str)
+                    or not to_col.strip()
+                ):
+                    item["mapping"] = None
+                    item_notes.append(
+                        f"关系 '{rel_name}' 的 mapping 缺少必要字段"
+                        "（source_table/from_column/to_column），已安全降级置为 None。"
+                    )
+                else:
+                    norm_prop_cols: dict[str, str] = {}
+                    raw_prop_cols = raw_mapping.get("property_columns")
+                    if isinstance(raw_prop_cols, dict):
+                        norm_prop_cols = {
+                            str(k).strip(): str(v).strip()
+                            for k, v in raw_prop_cols.items()
+                            if str(k).strip() and str(v).strip()
+                        }
+                    elif isinstance(raw_prop_cols, list):
+                        valid_cols = [
+                            str(c).strip()
+                            for c in raw_prop_cols
+                            if isinstance(c, str) and c.strip()
+                        ]
+                        norm_prop_cols = {c: c for c in valid_cols}
+                        if valid_cols:
+                            item_notes.append(
+                                f"关系 '{rel_name}' 的 mapping.property_columns "
+                                "已从列表自动规范化为键值映射。"
+                            )
+                    elif raw_prop_cols is not None:
+                        item_notes.append(
+                            f"关系 '{rel_name}' 的 mapping.property_columns 格式非法，已清空。"
+                        )
+
+                    norm_mapping = {
+                        "source_table": src_tbl.strip(),
+                        "from_column": from_col.strip(),
+                        "to_column": to_col.strip(),
+                        "property_columns": norm_prop_cols,
+                    }
+                    if (
+                        norm_mapping["from_column"] == norm_mapping["to_column"]
+                        and item.get("from_object") != item.get("to_object")
+                    ):
+                        item["mapping"] = None
+                        item_notes.append(
+                            f"关系 '{rel_name}' 的 mapping.from_column 与 to_column 同列自指"
+                            f"（'{norm_mapping['from_column']}'），非自环关系已安全降级置为 "
+                            "None，请人工核对物理映射列。"
+                        )
+                    else:
+                        try:
+                            RelationMappingDef.model_validate(norm_mapping)
+                            item["mapping"] = norm_mapping
+                            mapping_table = norm_mapping["source_table"]
+                        except ValidationError as map_exc:
+                            item["mapping"] = None
+                            map_msg = _strip_ansi(str(map_exc.errors()[0].get("msg", "")))
+                            item_notes.append(
+                                f"关系 '{rel_name}' 的 mapping 校验未通过（{map_msg}），"
+                                "已安全降级置为 None。"
+                            )
+
+        if item.get("properties") is None:
+            item["properties"] = []
+        elif isinstance(item.get("properties"), list):
+            norm_rel_props, rel_prop_notes = _normalize_properties_list(
+                item.get("properties"),
+                table_name=mapping_table,
+                table_col_meta=table_col_meta,
+            )
+            item["properties"] = norm_rel_props
+            item_notes.extend(rel_prop_notes)
 
         cleaned = _strip_transient_fields(item)
         try:
             rel = RelationDef.model_validate(cleaned)
             if rel.from_object not in known_objects:
-                item_warnings.append(f"Unknown from_object '{rel.from_object}'.")
+                item_errors.append(f"Unknown from_object '{rel.from_object}'.")
             if rel.to_object not in known_objects:
-                item_warnings.append(f"Unknown to_object '{rel.to_object}'.")
+                item_errors.append(f"Unknown to_object '{rel.to_object}'.")
             if rel.mapping is not None:
                 if rel.mapping.source_table not in schema_map:
-                    item_warnings.append(
+                    item_errors.append(
                         f"Mapping table '{rel.mapping.source_table}' not in selected schemas."
                     )
                 else:
@@ -729,20 +1061,21 @@ def generate_ai_draft(
                         ("to_column", rel.mapping.to_column),
                     ):
                         if col_name not in cols:
-                            item_warnings.append(
+                            item_errors.append(
                                 f"Mapping {col_label} '{col_name}' not found in "
                                 f"'{rel.mapping.source_table}'."
                             )
                     for prop_name, col_name in rel.mapping.property_columns.items():
                         if col_name not in cols:
-                            item_warnings.append(
+                            item_errors.append(
                                 f"Mapping property column '{col_name}' (for '{prop_name}') "
                                 f"not found in '{rel.mapping.source_table}'."
                             )
         except ValidationError as exc:
-            item_warnings.append(f"Schema validation error: {exc.errors()[0]['msg']}")
+            item_errors.append(_format_first_validation_error(exc))
 
-        item["valid"] = len(item_warnings) == 0
+        item_warnings = list(dict.fromkeys(item_errors + item_notes))
+        item["valid"] = len(item_errors) == 0
         item["warnings"] = item_warnings
         top_warnings.extend(item_warnings)
         draft_relations.append(item)
@@ -755,31 +1088,32 @@ def generate_ai_draft(
         item["status"] = "DRAFT"
         item["confidence"] = _clamp_confidence(item.get("confidence", 0.75))
         item["rationale"] = str(item.get("rationale") or "")
-        item_warnings = []
+        item_errors = []
 
         cleaned = _strip_transient_fields(item)
         try:
             metric = MetricDef.model_validate(cleaned)
-            item_warnings.extend(
+            item_errors.extend(
                 _validate_metric_sql_expression(metric.name, metric.sql_expression)
             )
             for flt in metric.mandatory_filters:
-                item_warnings.extend(_validate_metric_filter(metric.name, flt))
+                item_errors.extend(_validate_metric_filter(metric.name, flt))
             if metric.source_table not in schema_map:
-                item_warnings.append(
+                item_errors.append(
                     f"Metric source_table '{metric.source_table}' not in selected schemas."
                 )
             else:
                 cols = schema_map[metric.source_table]
                 for dim in metric.allowed_dimensions:
                     if dim not in cols:
-                        item_warnings.append(
+                        item_errors.append(
                             f"Dimension '{dim}' not found in '{metric.source_table}'."
                         )
         except ValidationError as exc:
-            item_warnings.append(f"Schema validation error: {exc.errors()[0]['msg']}")
+            item_errors.append(_format_first_validation_error(exc))
 
-        item["valid"] = len(item_warnings) == 0
+        item_warnings = list(dict.fromkeys(item_errors))
+        item["valid"] = len(item_errors) == 0
         item["warnings"] = item_warnings
         top_warnings.extend(item_warnings)
         draft_metrics.append(item)
@@ -820,7 +1154,7 @@ def _format_validation_error(prefix: str, exc: ValidationError) -> list[str]:
     messages: list[str] = []
     for err in exc.errors():
         loc = ".".join(str(part) for part in err.get("loc", ()))
-        msg = err.get("msg", "validation error")
+        msg = _strip_ansi(str(err.get("msg", "validation error")))
         messages.append(f"{prefix}[{loc}]: {msg}" if loc else f"{prefix}: {msg}")
     return messages
 
@@ -1108,6 +1442,28 @@ def _atomic_write_text(target_path: Path, content: str) -> None:
             os.unlink(tmp_path)
 
 
+def _atomic_restore_file(backup_path: Path, target_path: Path) -> None:
+    tmp_path: str | None = None
+    try:
+        data = backup_path.read_bytes()
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=target_path.parent,
+            prefix=f".{target_path.name}.restore.",
+            suffix=".tmp",
+            delete=False,
+        ) as tmp_file:
+            tmp_path = tmp_file.name
+            tmp_file.write(data)
+            tmp_file.flush()
+            os.fsync(tmp_file.fileno())
+        os.replace(tmp_path, target_path)
+        tmp_path = None
+    finally:
+        if tmp_path is not None and os.path.exists(tmp_path):
+            os.unlink(tmp_path)
+
+
 def certify_and_write_ontology(
     candidate: dict[str, Any],
     ontology_dir: Path = ONTOLOGY_DIR,
@@ -1117,42 +1473,68 @@ def certify_and_write_ontology(
     db_schema_map: dict[str, set[str]] | None = None,
 ) -> dict[str, Any]:
     """Validate candidate ontology, back up existing YAML files, and atomically write updates."""
-    validation, rendered_files = _prepare_candidate_validation(
-        candidate=candidate,
-        ontology_dir=ontology_dir,
-        pg_dsn=pg_dsn,
-        check_db=check_db,
-        db_schema_map=db_schema_map,
-    )
-    if not validation["valid"]:
-        raise ValueError(
-            "Candidate ontology failed validation: " + "; ".join(validation["errors"])
+    yaml_files = ("objects.yaml", "relations.yaml", "metrics.yaml")
+    with _CERTIFY_WRITE_LOCK:
+        validation, rendered_files = _prepare_candidate_validation(
+            candidate=candidate,
+            ontology_dir=ontology_dir,
+            pg_dsn=pg_dsn,
+            check_db=check_db,
+            db_schema_map=db_schema_map,
         )
+        if not validation["valid"]:
+            raise ValueError(
+                "Candidate ontology failed validation: " + "; ".join(validation["errors"])
+            )
 
-    base_backup = backup_root if backup_root is not None else (ontology_dir / ".backups")
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    backup_dir = base_backup / stamp
-    if backup_dir.exists():
-        backup_dir = base_backup / f"{stamp}_{datetime.now().strftime('%f')}"
-    backup_dir.mkdir(parents=True, exist_ok=True)
+        base_backup = backup_root if backup_root is not None else (ontology_dir / ".backups")
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        backup_dir = base_backup / stamp
+        if backup_dir.exists():
+            backup_dir = base_backup / f"{stamp}_{datetime.now().strftime('%f')}"
+        backup_dir.mkdir(parents=True, exist_ok=True)
 
-    written_files: list[str] = []
-    for fname in ("objects.yaml", "relations.yaml", "metrics.yaml"):
-        src_path = ontology_dir / fname
-        if src_path.exists():
-            shutil.copy2(src_path, backup_dir / fname)
+        written_files: list[str] = []
+        for fname in yaml_files:
+            src_path = ontology_dir / fname
+            if src_path.exists():
+                shutil.copy2(src_path, backup_dir / fname)
 
-    for fname in ("objects.yaml", "relations.yaml", "metrics.yaml"):
-        target_path = ontology_dir / fname
-        _atomic_write_text(target_path, rendered_files[fname])
-        written_files.append(str(target_path))
+        try:
+            for fname in yaml_files:
+                target_path = ontology_dir / fname
+                _atomic_write_text(target_path, rendered_files[fname])
+                written_files.append(str(target_path))
 
-    # Post-write sanity check: newly written YAML must parse cleanly
-    load_ontology(ontology_dir)
+            # Post-write sanity check: newly written YAML must parse cleanly
+            load_ontology(ontology_dir)
+        except Exception as exc:  # noqa: BLE001
+            restore_errors: list[str] = []
+            for fname in yaml_files:
+                backup_path = backup_dir / fname
+                target_path = ontology_dir / fname
+                if not backup_path.exists():
+                    continue
+                try:
+                    _atomic_restore_file(backup_path, target_path)
+                except Exception as restore_exc:  # noqa: BLE001
+                    try:
+                        shutil.copy2(backup_path, target_path)
+                    except Exception as fallback_exc:  # noqa: BLE001
+                        restore_errors.append(f"{fname}: {restore_exc} / {fallback_exc}")
+            if restore_errors:
+                raise ValueError(
+                    f"Ontology write/verification failed ({exc}); rollback from "
+                    f"'{backup_dir}' encountered errors: {'; '.join(restore_errors)}"
+                ) from exc
+            raise ValueError(
+                f"Ontology write/verification failed ({exc}); rolled back all YAML files "
+                f"from backup '{backup_dir}'."
+            ) from exc
 
-    return {
-        "certified": True,
-        "backup_dir": str(backup_dir),
-        "written_files": written_files,
-        "diffs": validation["diffs"],
-    }
+        return {
+            "certified": True,
+            "backup_dir": str(backup_dir),
+            "written_files": written_files,
+            "diffs": validation["diffs"],
+        }

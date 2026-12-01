@@ -541,30 +541,25 @@ def create_app(
 
         if "rt" in runtime_box:
             new_ontology = runtime_box["rt"].reload_ontology(target_ontology_dir)
-        elif req.sync_neo4j:
-            rt = get_rt()
-            new_ontology = rt.reload_ontology(target_ontology_dir)
         else:
             new_ontology = load_ontology(target_ontology_dir)
 
         sync_result: dict[str, Any] | None = None
         if req.sync_neo4j:
-            rt = get_rt()
             try:
-                sync_result = run_declarative_incremental_sync(
+                rt = get_rt()
+                if rt.ontology is not new_ontology:
+                    new_ontology = rt.reload_ontology(target_ontology_dir)
+                raw_sync_result = run_declarative_incremental_sync(
                     settings=rt.settings,
                     ontology=new_ontology,
                     neo4j_driver=rt.neo4j_store.driver,
                     object_names=req.sync_object_names,
                     relation_names=req.sync_relation_names,
                 )
-            except ValueError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
+                sync_result = {"status": "ok", **raw_sync_result}
             except Exception as exc:  # noqa: BLE001
-                raise HTTPException(
-                    status_code=503,
-                    detail=f"Neo4j incremental sync failed: {exc}",
-                ) from exc
+                sync_result = {"status": "failed", "error": str(exc)}
 
         return {
             "certified": cert_res["certified"],

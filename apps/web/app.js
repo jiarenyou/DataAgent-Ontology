@@ -90,7 +90,8 @@ function esc(str) {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 /* Lightweight safe Markdown renderer for Agent responses */
@@ -3009,11 +3010,20 @@ async function runStudioCertify() {
     studio.adoptedDraftKeys.clear();
     studio.validationStale = false;
 
-    showToast(
-      studio.syncAfterCertify
-        ? "✓ 认证写入 YAML 并完成无损增量同步入 Neo4j"
-        : "✓ 已认证写入 YAML 并热刷新后端运行态"
-    );
+    const syncFailed = data.certified === true && data.sync_result?.status === "failed";
+    if (syncFailed) {
+      const errDetail = data.sync_result?.error || "未知错误";
+      showToast(
+        `YAML 认证已生效并热刷新，但 Neo4j 增量入图失败（${errDetail}），可稍后点击“同步入 Neo4j”重试`,
+        "error"
+      );
+    } else {
+      showToast(
+        studio.syncAfterCertify
+          ? "✓ 认证写入 YAML 并完成无损增量同步入 Neo4j"
+          : "✓ 已认证写入 YAML 并热刷新后端运行态"
+      );
+    }
 
     // Refresh certified baseline, topbar KPIs/counts, and live Neo4j graph (resetting layout for new types)
     state.positions = {};
@@ -3078,6 +3088,14 @@ async function runStudioSyncNeo4j() {
 
 function renderSyncResultSummaryHtml(syncRes) {
   if (!syncRes) return "";
+  if (syncRes.status === "failed") {
+    return `
+      <div class="studio-certify-result" style="background:#FFFBEB;border-color:#FCD34D;border-left-color:var(--amber, #D97706);color:#92400E;">
+        <div><strong>⚠ YAML 认证已生效并热刷新，但 Neo4j 增量入图失败</strong></div>
+        <div>失败原因：<code>${esc(syncRes.error || "未知错误")}</code></div>
+        <div class="muted" style="color:#92400E;">无需重复认证，可稍后点击“⚡ 同步入 Neo4j”重试。</div>
+      </div>`;
+  }
   const objPairs = Object.entries(syncRes.synced_objects || {})
     .map(([k, v]) => `<code>${esc(k)}:${v}</code>`)
     .join(" ");
