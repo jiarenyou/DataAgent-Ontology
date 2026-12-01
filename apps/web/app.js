@@ -55,13 +55,55 @@ function getTypeMeta(label) {
   return { color, label: displayLabel, shortLabel, col, dynamic: true };
 }
 
+const STORAGE_KEYS = {
+  runtimeChatPct: "dao.runtime.chatWidthPct",
+  studioLeftPx: "dao.studio.leftWidthPx",
+  studioRightPx: "dao.studio.rightWidthPx",
+};
+
+const LAYOUT_DEFAULTS = {
+  runtimeChatPct: 40,
+  runtimeChatMinPx: 300,
+  runtimeRightMinPx: 380,
+  studioLeftPx: 270,
+  studioLeftMinPx: 200,
+  studioRightPx: 380,
+  studioRightMinPx: 280,
+  studioCenterMinPx: 360,
+  splitHandlePx: 8,
+};
+
+function readStoredNumber(key, fallback) {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw == null || raw === "") return fallback;
+    const num = Number(raw);
+    return Number.isFinite(num) ? num : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStoredNumber(key, val) {
+  try {
+    window.localStorage.setItem(key, String(val));
+  } catch {
+    // Ignore storage quota/privacy mode failures
+  }
+}
+
 const state = {
+  activeWorkspace: "runtime", // "runtime" | "studio"
+  activeTab: "graph",
   mode: "ontology",
   chatHistory: [],
+  chatCollapsed: false,
+  chatWidthPct: readStoredNumber(STORAGE_KEYS.runtimeChatPct, LAYOUT_DEFAULTS.runtimeChatPct),
   streamRunning: false,
   streamBusy: false,
   graph: { nodes: [], edges: [] },
   positions: {},
+  graphUserMoved: false,
   hiddenLabels: new Set(),
   highlightedIds: new Set(),
   onlyHighlighted: false,
@@ -163,25 +205,20 @@ function renderMarkdown(md) {
 async function loadOverview() {
   const res = await fetch("/api/overview");
   const data = await res.json();
-  $("#meta-model").textContent = `${data.model} · ${data.embedding_model}`;
-  $("#meta-ontology").textContent = `${data.counts.objects}对象 · ${data.counts.relations}关系 · ${data.counts.metrics}指标`;
-
-  const fpy = data.kpis.smt_fpy_governed;
-  const fpyNaive = data.kpis.smt_fpy_naive;
-  $("#kpi-smt-fpy").textContent = fpy != null ? `${(fpy * 100).toFixed(2)}%` : "--";
-  $("#kpi-smt-fpy-diff").textContent = fpyNaive != null ? `裸算 ${(fpyNaive * 100).toFixed(2)}%` : "受控口径";
-
-  const oee = data.kpis.smt_oee_governed;
-  $("#kpi-smt-oee").textContent = oee != null ? `${(oee * 100).toFixed(2)}%` : "--";
-
-  const rf = data.kpis.rf01_unplanned_downtime_hours;
-  $("#kpi-rf-down").textContent = rf != null ? `${rf} h` : "--";
-
-  $("#kpi-actions").textContent = `${data.counts.pending_actions} 待审 / ${data.counts.executed_actions} 执行`;
-  $("#tab-action-count").textContent = String(data.counts.pending_actions);
-  const badge = $("#kpi-actions-badge");
-  badge.className = `kpi-badge ${data.counts.pending_actions > 0 ? "badge-amber" : "badge-green"}`;
-  badge.textContent = data.counts.pending_actions > 0 ? "待工程师审批" : "全部已闭环";
+  const modelEl = $("#meta-model");
+  if (modelEl) {
+    const modelText = `${data.model} · ${data.embedding_model}`;
+    modelEl.textContent = modelText;
+    modelEl.title = modelText;
+  }
+  const ontEl = $("#meta-ontology");
+  if (ontEl) {
+    ontEl.textContent = `${data.counts.objects}对象 · ${data.counts.relations}关系 · ${data.counts.metrics}指标`;
+  }
+  const actionCountEl = $("#tab-action-count");
+  if (actionCountEl) {
+    actionCountEl.textContent = String(data.counts.pending_actions);
+  }
 }
 
 async function loadGraph() {
@@ -211,16 +248,17 @@ async function loadActions() {
 async function loadEvals() {
   const res = await fetch("/api/evals");
   const data = await res.json();
+  const evalMetaEl = $("#eval-meta");
   if (!data.total_cases) {
-    $("#eval-meta").textContent = "尚未生成评测结果，可运行 `uv run --offline dao eval --phase 2` 生成。";
+    if (evalMetaEl) {
+      evalMetaEl.textContent = "尚未生成评测结果，可运行 `uv run --offline dao eval --phase 2` 生成。";
+    }
     return;
   }
-  $("#kpi-eval-score").textContent = `${(data.ontology_accuracy * 100).toFixed(1)}%`;
-  const vragAcc = data.baseline_vector_rag_accuracy ?? 0;
   const sqlAcc = data.baseline_text2sql_accuracy ?? data.baseline_accuracy ?? 0;
-  $("#kpi-eval-sub").textContent = `vs RAG ${(vragAcc * 100).toFixed(0)}% / SQL ${(sqlAcc * 100).toFixed(0)}%`;
-
-  $("#eval-meta").textContent = `模型: ${data.model} | 向量: ${data.embedding_model || "-"} | 测试集: ${data.total_cases} 题 | 生成时间: ${data.generated_at}`;
+  if (evalMetaEl) {
+    evalMetaEl.textContent = `模型: ${data.model} | 向量: ${data.embedding_model || "-"} | 测试集: ${data.total_cases} 题 | 生成时间: ${data.generated_at}`;
+  }
 
   const bars = [
     { label: "DataAgent-Ontology + GraphRAG", acc: data.ontology_accuracy, color: "#059669" },
@@ -351,6 +389,7 @@ async function loadStream() {
       .join("");
     alertBox.querySelectorAll(".btn-diag-alert").forEach((btn) => {
       btn.addEventListener("click", () => {
+        if (state.chatCollapsed) setChatCollapsed(false);
         const q = `请查询 ${btn.dataset.mid} 的最新实时遥测与告警（${btn.dataset.alarm}），对照设备说明书红线与维修 SOP，给出原厂备件编码并起草一份 P0 维修派工单提案。`;
         sendQuestion(q);
       });
@@ -526,8 +565,9 @@ function bindActionButtons(root) {
  * ============================================================ */
 function computeLayeredLayout() {
   const svg = $("#ontology-svg");
-  const W = Math.max(svg.clientWidth || 720, 680);
-  const H = Math.max(svg.clientHeight || 520, 480);
+  if (!svg || svg.clientWidth === 0 || svg.clientHeight === 0) return;
+  const W = Math.max(svg.clientWidth, 360);
+  const H = Math.max(svg.clientHeight, 340);
 
   // Organize 9 node types cleanly into 2 semantic bands (Equipment/Fault/SOP top, BOM/Lot/WO bottom)
   const bands = {
@@ -706,9 +746,23 @@ function renderNodeInspector(node) {
     <div class="inspector-props">${propsHtml}</div>`;
 
   $("#btn-ask-node").addEventListener("click", () => {
+    if (state.chatCollapsed) setChatCollapsed(false);
     $("#chat-input").value = `请基于本体图谱分析节点 ${node.id}（${node.display}）的关联状态、波及工单或对应维修 SOP。`;
     $("#chat-input").focus();
   });
+}
+
+function refreshRuntimeGraphViewport({ forceRelayout = false } = {}) {
+  if (state.activeWorkspace !== "runtime" || state.activeTab !== "graph") return;
+  const svg = $("#ontology-svg");
+  if (!svg || svg.clientWidth === 0 || svg.clientHeight === 0) return;
+  if (!state.graph.nodes.length) return;
+  if (forceRelayout || !state.graphUserMoved || Object.keys(state.positions).length === 0) {
+    state.positions = {};
+    state.view = { x: 0, y: 0, scale: 1 };
+    computeLayeredLayout();
+  }
+  renderGraphSvg();
 }
 
 function setupGraphInteraction() {
@@ -720,6 +774,7 @@ function setupGraphInteraction() {
   });
   window.addEventListener("mousemove", (ev) => {
     if (state.draggingNode) {
+      state.graphUserMoved = true;
       const rect = stage.getBoundingClientRect();
       state.positions[state.draggingNode] = {
         x: (ev.clientX - rect.left - state.view.x) / state.view.scale,
@@ -727,6 +782,7 @@ function setupGraphInteraction() {
       };
       renderGraphSvg();
     } else if (state.panning) {
+      state.graphUserMoved = true;
       state.view.x = ev.clientX - state.panStart.x;
       state.view.y = ev.clientY - state.panStart.y;
       renderGraphSvg();
@@ -738,12 +794,14 @@ function setupGraphInteraction() {
   });
   stage.addEventListener("wheel", (ev) => {
     ev.preventDefault();
+    state.graphUserMoved = true;
     const factor = ev.deltaY < 0 ? 1.1 : 0.9;
     state.view.scale = Math.min(Math.max(state.view.scale * factor, 0.45), 2.5);
     renderGraphSvg();
   }, { passive: false });
 
   $("#btn-reset-view").addEventListener("click", () => {
+    state.graphUserMoved = false;
     state.view = { x: 0, y: 0, scale: 1 };
     state.positions = {};
     state.onlyHighlighted = false;
@@ -900,7 +958,10 @@ const studio = {
   rightView: "inspector", // "inspector" | "drafts" | "validate"
   metricsCollapsed: false,
   schemaCollapsed: false,
-  expandedFull: false,
+  rightCollapsed: false,
+  leftWidthPx: readStoredNumber(STORAGE_KEYS.studioLeftPx, LAYOUT_DEFAULTS.studioLeftPx),
+  rightWidthPx: readStoredNumber(STORAGE_KEYS.studioRightPx, LAYOUT_DEFAULTS.studioRightPx),
+  canvasAutoFitted: false,
 
   checkDb: true,
   syncAfterCertify: false,
@@ -1828,7 +1889,10 @@ function selectStudioItem(kind, name, { centerCanvas = false, openInspector = tr
     studio.highlightedTable = null;
   }
 
-  if (openInspector) studio.rightView = "inspector";
+  if (openInspector) {
+    studio.rightView = "inspector";
+    if (studio.rightCollapsed) setStudioDrawerCollapsed("right", false);
+  }
   renderStudioSchema();
   renderStudioCanvas();
   renderStudioMetrics();
@@ -1842,6 +1906,7 @@ function selectStudioItem(kind, name, { centerCanvas = false, openInspector = tr
 
 function switchStudioRightView(viewName) {
   studio.rightView = viewName;
+  if (studio.rightCollapsed) setStudioDrawerCollapsed("right", false);
   renderStudioRightPanel();
 }
 
@@ -2730,11 +2795,13 @@ async function runStudioAiDraft() {
     const aiBar = $("#studio-ai-bar");
     if (aiBar) aiBar.hidden = true;
     studio.rightView = "drafts";
+    if (studio.rightCollapsed) setStudioDrawerCollapsed("right", false);
     renderStudioHeader();
     renderStudioRightPanel();
   } catch (err) {
     studio.aiError = err.message || "AI 草案服务调用失败";
     studio.rightView = "drafts";
+    if (studio.rightCollapsed) setStudioDrawerCollapsed("right", false);
     renderStudioHeader();
     renderStudioRightPanel();
     showToast(`AI 生成失败: ${studio.aiError}`, "error");
@@ -2940,6 +3007,7 @@ function renderUnifiedDiffHtml(diffText) {
 async function runStudioValidate() {
   studio.runningValidate = true;
   studio.rightView = "validate";
+  if (studio.rightCollapsed) setStudioDrawerCollapsed("right", false);
   renderStudioRightPanel();
 
   try {
@@ -3222,9 +3290,299 @@ function renderStudioValidate() {
   $("#btn-studio-certify").addEventListener("click", runStudioCertify);
 }
 
+/* ---------- Studio Viewport Auto-Fit ---------- */
+function fitStudioCanvasView() {
+  const stage = $("#studio-svg-stage");
+  const objs = studio.working.objects || [];
+  if (!stage || stage.clientWidth === 0 || stage.clientHeight === 0 || !objs.length) {
+    studio.view = { x: 20, y: 18, scale: 0.9 };
+    return;
+  }
+  computeStudioLayout(false);
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const o of objs) {
+    const p = studio.positions[o.name];
+    if (!p) continue;
+    minX = Math.min(minX, p.x);
+    minY = Math.min(minY, p.y);
+    maxX = Math.max(maxX, p.x + STUDIO_CARD_W);
+    maxY = Math.max(maxY, p.y + STUDIO_CARD_H);
+  }
+  if (!Number.isFinite(minX) || !Number.isFinite(maxX)) {
+    studio.view = { x: 20, y: 18, scale: 0.9 };
+    return;
+  }
+  const padX = 28;
+  const padY = 34;
+  const contentW = Math.max(maxX - minX, 1);
+  const contentH = Math.max(maxY - minY, 1);
+  const stageW = stage.clientWidth;
+  const stageH = stage.clientHeight;
+  const scaleX = (stageW - padX * 2) / contentW;
+  const scaleY = (stageH - padY * 2) / contentH;
+  const scale = Math.min(Math.max(Math.min(scaleX, scaleY), 0.45), 1.0);
+  const x = (stageW - contentW * scale) / 2 - minX * scale;
+  const y = Math.max(16, (stageH - contentH * scale) / 2 - minY * scale);
+  studio.view = { x, y, scale };
+}
+
+/* ---------- Runtime Split Pane & Collapsible Chat ---------- */
+function applyRuntimeSplitLayout({ refreshGraph = false } = {}) {
+  const ws = $("#workspace-runtime");
+  const paneChat = $("#pane-chat");
+  if (!ws || !paneChat) return;
+
+  ws.classList.toggle("chat-collapsed", state.chatCollapsed);
+  paneChat.classList.toggle("is-collapsed", state.chatCollapsed);
+
+  if (!state.chatCollapsed) {
+    const cs = window.getComputedStyle(ws);
+    const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+    const availW = ws.clientWidth - padX - LAYOUT_DEFAULTS.splitHandlePx;
+    if (availW > LAYOUT_DEFAULTS.runtimeChatMinPx + LAYOUT_DEFAULTS.runtimeRightMinPx) {
+      const maxChatPx = availW - LAYOUT_DEFAULTS.runtimeRightMinPx;
+      const desiredPx = (state.chatWidthPct / 100) * availW;
+      const clampedPx = Math.round(Math.min(Math.max(desiredPx, LAYOUT_DEFAULTS.runtimeChatMinPx), maxChatPx));
+      paneChat.style.width = `${clampedPx}px`;
+    } else if (availW > 0) {
+      paneChat.style.width = `${Math.max(LAYOUT_DEFAULTS.runtimeChatMinPx, Math.round(availW * 0.4))}px`;
+    } else {
+      paneChat.style.width = `${state.chatWidthPct}%`;
+    }
+  } else {
+    paneChat.style.width = "";
+  }
+
+  if (refreshGraph) {
+    requestAnimationFrame(() => refreshRuntimeGraphViewport());
+  }
+}
+
+function setChatCollapsed(collapsed) {
+  state.chatCollapsed = Boolean(collapsed);
+  applyRuntimeSplitLayout({ refreshGraph: true });
+}
+
+function setupRuntimeSplitters() {
+  $("#btn-collapse-chat")?.addEventListener("click", () => setChatCollapsed(true));
+  $("#btn-expand-chat")?.addEventListener("click", () => setChatCollapsed(false));
+
+  const handle = $("#runtime-split-handle");
+  const ws = $("#workspace-runtime");
+  const paneChat = $("#pane-chat");
+  if (!handle || !ws || !paneChat) return;
+
+  let dragging = false;
+
+  handle.addEventListener("mousedown", (ev) => {
+    if (state.chatCollapsed) return;
+    ev.preventDefault();
+    dragging = true;
+    handle.classList.add("is-dragging");
+    document.body.classList.add("is-resizing");
+  });
+
+  window.addEventListener("mousemove", (ev) => {
+    if (!dragging) return;
+    const rect = ws.getBoundingClientRect();
+    const cs = window.getComputedStyle(ws);
+    const padLeft = parseFloat(cs.paddingLeft) || 0;
+    const padRight = parseFloat(cs.paddingRight) || 0;
+    const availW = rect.width - padLeft - padRight - LAYOUT_DEFAULTS.splitHandlePx;
+    if (availW <= 0) return;
+    const maxChatPx = Math.max(LAYOUT_DEFAULTS.runtimeChatMinPx, availW - LAYOUT_DEFAULTS.runtimeRightMinPx);
+    const rawPx = ev.clientX - rect.left - padLeft;
+    const clampedPx = Math.min(Math.max(rawPx, LAYOUT_DEFAULTS.runtimeChatMinPx), maxChatPx);
+    state.chatWidthPct = Number(((clampedPx / availW) * 100).toFixed(2));
+    paneChat.style.width = `${Math.round(clampedPx)}px`;
+  });
+
+  window.addEventListener("mouseup", () => {
+    if (!dragging) return;
+    dragging = false;
+    handle.classList.remove("is-dragging");
+    document.body.classList.remove("is-resizing");
+    writeStoredNumber(STORAGE_KEYS.runtimeChatPct, state.chatWidthPct);
+    requestAnimationFrame(() => refreshRuntimeGraphViewport());
+  });
+
+  handle.addEventListener("dblclick", () => {
+    state.chatWidthPct = LAYOUT_DEFAULTS.runtimeChatPct;
+    writeStoredNumber(STORAGE_KEYS.runtimeChatPct, state.chatWidthPct);
+    applyRuntimeSplitLayout({ refreshGraph: true });
+    showToast(`已复位问答栏默认宽度 (${LAYOUT_DEFAULTS.runtimeChatPct}%)`);
+  });
+}
+
+/* ---------- Studio 3-Pane IDE Splitters & Collapsible Drawers ---------- */
+function applyStudioSplitLayout({ rerenderCanvas = false } = {}) {
+  const wb = $("#studio-workbench");
+  const leftEl = $("#studio-schema-drawer");
+  const rightEl = $("#studio-right");
+  if (!wb || !leftEl || !rightEl) return;
+
+  wb.classList.toggle("left-collapsed", studio.schemaCollapsed);
+  wb.classList.toggle("right-collapsed", studio.rightCollapsed);
+
+  $("#btn-studio-toggle-left")?.classList.toggle("active", !studio.schemaCollapsed);
+  $("#btn-studio-toggle-right")?.classList.toggle("active", !studio.rightCollapsed);
+
+  const wbW = wb.clientWidth;
+  const handlesW =
+    (studio.schemaCollapsed ? 0 : LAYOUT_DEFAULTS.splitHandlePx) +
+    (studio.rightCollapsed ? 0 : LAYOUT_DEFAULTS.splitHandlePx);
+
+  let leftPx = Math.max(LAYOUT_DEFAULTS.studioLeftMinPx, studio.leftWidthPx);
+  let rightPx = Math.max(LAYOUT_DEFAULTS.studioRightMinPx, studio.rightWidthPx);
+
+  if (wbW > 0) {
+    if (!studio.schemaCollapsed && !studio.rightCollapsed) {
+      const maxLeft = Math.max(
+        LAYOUT_DEFAULTS.studioLeftMinPx,
+        wbW - handlesW - LAYOUT_DEFAULTS.studioCenterMinPx - LAYOUT_DEFAULTS.studioRightMinPx
+      );
+      leftPx = Math.min(leftPx, maxLeft);
+      const maxRight = Math.max(
+        LAYOUT_DEFAULTS.studioRightMinPx,
+        wbW - handlesW - LAYOUT_DEFAULTS.studioCenterMinPx - leftPx
+      );
+      rightPx = Math.min(rightPx, maxRight);
+    } else if (!studio.schemaCollapsed) {
+      const maxLeft = Math.max(
+        LAYOUT_DEFAULTS.studioLeftMinPx,
+        wbW - handlesW - LAYOUT_DEFAULTS.studioCenterMinPx
+      );
+      leftPx = Math.min(leftPx, maxLeft);
+    } else if (!studio.rightCollapsed) {
+      const maxRight = Math.max(
+        LAYOUT_DEFAULTS.studioRightMinPx,
+        wbW - handlesW - LAYOUT_DEFAULTS.studioCenterMinPx
+      );
+      rightPx = Math.min(rightPx, maxRight);
+    }
+  }
+
+  leftEl.style.width = `${Math.round(leftPx)}px`;
+  rightEl.style.width = `${Math.round(rightPx)}px`;
+
+  if (rerenderCanvas) {
+    requestAnimationFrame(() => renderStudioCanvas());
+  }
+}
+
+function setStudioDrawerCollapsed(side, collapsed) {
+  if (side === "left") studio.schemaCollapsed = Boolean(collapsed);
+  else if (side === "right") studio.rightCollapsed = Boolean(collapsed);
+  applyStudioSplitLayout({ rerenderCanvas: true });
+}
+
+function setupStudioSplitters() {
+  const wb = $("#studio-workbench");
+  const leftEl = $("#studio-schema-drawer");
+  const rightEl = $("#studio-right");
+  const leftHandle = $("#studio-split-left");
+  const rightHandle = $("#studio-split-right");
+
+  $("#btn-studio-toggle-left")?.addEventListener("click", () => {
+    setStudioDrawerCollapsed("left", !studio.schemaCollapsed);
+  });
+  $("#btn-studio-collapse-left-head")?.addEventListener("click", () => {
+    setStudioDrawerCollapsed("left", true);
+  });
+  $("#btn-studio-toggle-right")?.addEventListener("click", () => {
+    setStudioDrawerCollapsed("right", !studio.rightCollapsed);
+  });
+  $("#btn-studio-collapse-right-head")?.addEventListener("click", () => {
+    setStudioDrawerCollapsed("right", true);
+  });
+
+  if (!wb || !leftEl || !rightEl) return;
+
+  let activeDrag = null; // "left" | "right" | null
+
+  leftHandle?.addEventListener("mousedown", (ev) => {
+    if (studio.schemaCollapsed) return;
+    ev.preventDefault();
+    activeDrag = "left";
+    leftHandle.classList.add("is-dragging");
+    document.body.classList.add("is-resizing");
+  });
+
+  rightHandle?.addEventListener("mousedown", (ev) => {
+    if (studio.rightCollapsed) return;
+    ev.preventDefault();
+    activeDrag = "right";
+    rightHandle.classList.add("is-dragging");
+    document.body.classList.add("is-resizing");
+  });
+
+  window.addEventListener("mousemove", (ev) => {
+    if (!activeDrag) return;
+    const rect = wb.getBoundingClientRect();
+    const handlesW =
+      (studio.schemaCollapsed ? 0 : LAYOUT_DEFAULTS.splitHandlePx) +
+      (studio.rightCollapsed ? 0 : LAYOUT_DEFAULTS.splitHandlePx);
+
+    if (activeDrag === "left") {
+      const rightW = studio.rightCollapsed ? 0 : rightEl.getBoundingClientRect().width;
+      const maxLeft = Math.max(
+        LAYOUT_DEFAULTS.studioLeftMinPx,
+        rect.width - handlesW - LAYOUT_DEFAULTS.studioCenterMinPx - rightW
+      );
+      const rawLeft = ev.clientX - rect.left;
+      const clampedLeft = Math.round(Math.min(Math.max(rawLeft, LAYOUT_DEFAULTS.studioLeftMinPx), maxLeft));
+      studio.leftWidthPx = clampedLeft;
+      leftEl.style.width = `${clampedLeft}px`;
+    } else if (activeDrag === "right") {
+      const leftW = studio.schemaCollapsed ? 0 : leftEl.getBoundingClientRect().width;
+      const maxRight = Math.max(
+        LAYOUT_DEFAULTS.studioRightMinPx,
+        rect.width - handlesW - LAYOUT_DEFAULTS.studioCenterMinPx - leftW
+      );
+      const rawRight = rect.right - ev.clientX;
+      const clampedRight = Math.round(Math.min(Math.max(rawRight, LAYOUT_DEFAULTS.studioRightMinPx), maxRight));
+      studio.rightWidthPx = clampedRight;
+      rightEl.style.width = `${clampedRight}px`;
+    }
+  });
+
+  window.addEventListener("mouseup", () => {
+    if (!activeDrag) return;
+    const finished = activeDrag;
+    activeDrag = null;
+    leftHandle?.classList.remove("is-dragging");
+    rightHandle?.classList.remove("is-dragging");
+    document.body.classList.remove("is-resizing");
+    if (finished === "left") {
+      writeStoredNumber(STORAGE_KEYS.studioLeftPx, studio.leftWidthPx);
+    } else if (finished === "right") {
+      writeStoredNumber(STORAGE_KEYS.studioRightPx, studio.rightWidthPx);
+    }
+    requestAnimationFrame(() => renderStudioCanvas());
+  });
+
+  leftHandle?.addEventListener("dblclick", () => {
+    studio.leftWidthPx = LAYOUT_DEFAULTS.studioLeftPx;
+    writeStoredNumber(STORAGE_KEYS.studioLeftPx, studio.leftWidthPx);
+    applyStudioSplitLayout({ rerenderCanvas: true });
+    showToast(`已复位左侧数仓抽屉默认宽度 (${LAYOUT_DEFAULTS.studioLeftPx}px)`);
+  });
+
+  rightHandle?.addEventListener("dblclick", () => {
+    studio.rightWidthPx = LAYOUT_DEFAULTS.studioRightPx;
+    writeStoredNumber(STORAGE_KEYS.studioRightPx, studio.rightWidthPx);
+    applyStudioSplitLayout({ rerenderCanvas: true });
+    showToast(`已复位右侧检查器默认宽度 (${LAYOUT_DEFAULTS.studioRightPx}px)`);
+  });
+}
+
 /* ---------- Studio Wiring ---------- */
 function setupStudio() {
   setupStudioCanvasInteraction();
+  setupStudioSplitters();
 
   $("#btn-studio-refresh-schema")?.addEventListener("click", () => loadStudioSchema({ silent: false }));
 
@@ -3254,27 +3612,14 @@ function setupStudio() {
   $("#btn-studio-validate")?.addEventListener("click", runStudioValidate);
   $("#btn-studio-sync-neo4j")?.addEventListener("click", runStudioSyncNeo4j);
 
-  $("#btn-studio-expand")?.addEventListener("click", (ev) => {
-    studio.expandedFull = !studio.expandedFull;
-    $(".workspace")?.classList.toggle("studio-full", studio.expandedFull);
-    ev.currentTarget.textContent = studio.expandedFull ? "◧ 恢复双栏" : "⛶ 全宽";
-    renderStudioCanvas();
-  });
-
-  $("#btn-studio-toggle-schema")?.addEventListener("click", () => {
-    studio.schemaCollapsed = !studio.schemaCollapsed;
-    $("#studio-workbench")?.classList.toggle("schema-collapsed", studio.schemaCollapsed);
-    renderStudioCanvas();
-  });
-
   $("#btn-studio-auto-layout")?.addEventListener("click", () => {
     computeStudioLayout(true);
-    studio.view = { x: 20, y: 18, scale: 0.9 };
+    fitStudioCanvasView();
     renderStudioCanvas();
   });
 
   $("#btn-studio-reset-view")?.addEventListener("click", () => {
-    studio.view = { x: 20, y: 18, scale: 0.9 };
+    fitStudioCanvasView();
     renderStudioCanvas();
   });
 
@@ -3307,26 +3652,68 @@ async function ensureStudioLoaded() {
     tasks.push(loadStudioSchema({ silent: true }));
   }
   if (tasks.length) await Promise.all(tasks);
+  if (!studio.canvasAutoFitted) {
+    fitStudioCanvasView();
+    studio.canvasAutoFitted = true;
+  }
   renderStudioAll();
 }
 
-function switchTab(tabName) {
-  $$(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
-  $$(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
-  if (tabName !== "studio" && studio.expandedFull) {
-    studio.expandedFull = false;
-    $(".workspace")?.classList.remove("studio-full");
-    const expBtn = $("#btn-studio-expand");
-    if (expBtn) expBtn.textContent = "⛶ 全宽";
+function switchWorkspace(wsName) {
+  const target = wsName === "studio" ? "studio" : "runtime";
+  state.activeWorkspace = target;
+
+  $$(".primary-nav-btn").forEach((btn) => {
+    const active = btn.dataset.workspace === target;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", active ? "true" : "false");
+  });
+
+  $("#workspace-runtime")?.classList.toggle("active", target === "runtime");
+  $("#tab-studio")?.classList.toggle("active", target === "studio");
+
+  if (target === "studio") {
+    requestAnimationFrame(() => {
+      applyStudioSplitLayout({ rerenderCanvas: false });
+      ensureStudioLoaded().then(() => {
+        if (!studio.canvasAutoFitted) {
+          fitStudioCanvasView();
+          studio.canvasAutoFitted = true;
+        }
+        renderStudioCanvas();
+      });
+    });
+  } else {
+    requestAnimationFrame(() => {
+      applyRuntimeSplitLayout({ refreshGraph: true });
+    });
   }
-  if (tabName === "graph") renderGraphSvg();
-  if (tabName === "studio") ensureStudioLoaded();
+}
+
+function switchTab(tabName) {
+  if (tabName === "studio") {
+    switchWorkspace("studio");
+    return;
+  }
+  state.activeTab = tabName;
+  if (state.activeWorkspace !== "runtime") {
+    switchWorkspace("runtime");
+  }
+  $$("#pane-right .tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
+  $$("#pane-right .tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
+  if (tabName === "graph") {
+    requestAnimationFrame(() => refreshRuntimeGraphViewport());
+  }
 }
 
 /* ============================================================
  * Bootstrap
  * ============================================================ */
 async function init() {
+  $$(".primary-nav-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchWorkspace(btn.dataset.workspace));
+  });
+
   $$(".mode-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.mode = btn.dataset.mode;
@@ -3334,7 +3721,7 @@ async function init() {
     });
   });
 
-  $$(".tab-btn").forEach((btn) => {
+  $$("#pane-right .tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
 
@@ -3461,8 +3848,23 @@ async function init() {
   $("#btn-reload-actions").addEventListener("click", loadActions);
   $("#btn-reload-traces").addEventListener("click", loadTraces);
 
+  let resizeRaf = null;
+  window.addEventListener("resize", () => {
+    if (resizeRaf) cancelAnimationFrame(resizeRaf);
+    resizeRaf = requestAnimationFrame(() => {
+      if (state.activeWorkspace === "runtime") {
+        applyRuntimeSplitLayout({ refreshGraph: true });
+      } else {
+        applyStudioSplitLayout({ rerenderCanvas: true });
+      }
+    });
+  });
+
   setupGraphInteraction();
+  setupRuntimeSplitters();
   setupStudio();
+  applyRuntimeSplitLayout({ refreshGraph: false });
+
   await Promise.all([
     loadOverview(),
     loadGraph(),
