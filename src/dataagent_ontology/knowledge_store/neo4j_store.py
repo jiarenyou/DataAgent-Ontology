@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from neo4j import GraphDatabase
 
 from dataagent_ontology.config import Settings
+
+if TYPE_CHECKING:
+    from dataagent_ontology.ontology_loader import OntologyRegistry
 
 
 class Neo4jKnowledgeStore:
@@ -430,8 +433,13 @@ class Neo4jKnowledgeStore:
             "consumed_lots": rows,
         }
 
-    def get_full_graph(self) -> dict[str, Any]:
+    def get_full_graph(self, ontology: OntologyRegistry | None = None) -> dict[str, Any]:
         """Export the live Neo4j Ontology Graph (all nodes + edges) for the Phase 4 Workbench UI."""
+        label_to_pk: dict[str, str] = {}
+        if ontology is not None:
+            for obj in ontology.objects.values():
+                label_to_pk[obj.neo4j_label] = obj.primary_key
+
         pk_fields = (
             "line_id",
             "machine_id",
@@ -453,6 +461,7 @@ class Neo4jKnowledgeStore:
             "supplier_name",
             "product_part_id",
             "priority",
+            "name",
         )
 
         nodes: list[dict[str, Any]] = []
@@ -460,13 +469,44 @@ class Neo4jKnowledgeStore:
         edges: list[dict[str, Any]] = []
 
         with self._driver.session() as session:
-            for rec in session.run("MATCH (n) RETURN elementId(n) AS eid, labels(n) AS labels, properties(n) AS props"):
+            for rec in session.run(
+                "MATCH (n) RETURN elementId(n) AS eid, labels(n) AS labels, properties(n) AS props"
+            ):
                 props = {}
                 for k, v in dict(rec["props"]).items():
                     props[k] = v.isoformat() if hasattr(v, "isoformat") else v
-                label = rec["labels"][0] if rec["labels"] else "Entity"
-                biz_id = next((str(props[f]) for f in pk_fields if f in props and props[f]), rec["eid"])
-                display = next((str(props[f]) for f in name_fields if f in props and props[f]), biz_id)
+                labels = list(rec["labels"] or [])
+                matched_label = next((lbl for lbl in labels if lbl in label_to_pk), None)
+                label = matched_label or (labels[0] if labels else "Entity")
+
+                biz_id: str | None = None
+                if matched_label is not None:
+                    declared_pk = label_to_pk[matched_label]
+                    if (
+                        declared_pk in props
+                        and props[declared_pk] is not None
+                        and str(props[declared_pk]) != ""
+                    ):
+                        biz_id = str(props[declared_pk])
+
+                if biz_id is None:
+                    biz_id = next(
+                        (
+                            str(props[f])
+                            for f in pk_fields
+                            if f in props and props[f] is not None and str(props[f]) != ""
+                        ),
+                        rec["eid"],
+                    )
+
+                display = next(
+                    (
+                        str(props[f])
+                        for f in name_fields
+                        if f in props and props[f] is not None and str(props[f]) != ""
+                    ),
+                    biz_id,
+                )
                 elem_to_biz_id[rec["eid"]] = biz_id
                 nodes.append(
                     {

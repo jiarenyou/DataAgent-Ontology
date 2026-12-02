@@ -4,20 +4,48 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>DataAgent-Ontology · 智能手机制造本体工作台</title>
-  <link rel="stylesheet" href="/static/styles.css?v=1.2.1" />
+  <link rel="stylesheet" href="/static/styles.css?v=1.3.1" />
 </head>
 <body>
-  <!-- Top Engineering Header -->
+  <!-- Top Engineering Header (52px · 3-Section Dual Workspace Nav) -->
   <header class="topbar">
     <div class="brand">
       <span class="brand-mark">DO</span>
-      <div>
+      <div class="brand-text">
         <div class="brand-title">DataAgent-Ontology <span class="ver-pill">v1.0</span></div>
         <div class="brand-sub">智能手机制造（SMT + FATP）数据与业务本体控制台</div>
       </div>
     </div>
+
+    <nav class="primary-nav" role="tablist" aria-label="主工作空间切换">
+      <button
+        id="nav-ws-runtime"
+        type="button"
+        class="primary-nav-btn active"
+        role="tab"
+        aria-selected="true"
+        data-workspace="runtime"
+      >
+        <span class="nav-ico" aria-hidden="true">💬</span>
+        <span>智能问答与运行台</span>
+      </button>
+      <button
+        id="nav-ws-studio"
+        type="button"
+        class="primary-nav-btn"
+        role="tab"
+        aria-selected="false"
+        data-workspace="studio"
+        data-tab="studio"
+      >
+        <span class="nav-ico" aria-hidden="true">🧩</span>
+        <span>本体建模工坊</span>
+        <span id="tab-studio-badge" class="count-pill studio-tab-pill" style="display:none;">0</span>
+      </button>
+    </nav>
+
     <div class="topbar-meta">
-      <span id="meta-model" class="meta-chip">模型加载中...</span>
+      <span id="meta-model" class="meta-chip meta-chip-model">模型加载中...</span>
       <span id="meta-ontology" class="meta-chip">本体加载中...</span>
       <div class="stream-toggle-wrap">
         <button id="btn-stream-toggle" class="btn-stream-ctrl is-stopped" title="一键启停 Redpanda + Flink 实时流引擎">
@@ -50,201 +78,361 @@
           </div>
         </div>
       </div>
-      <button id="btn-refresh-all" class="btn-ghost" title="刷新双库实时状态">↻ 刷新状态</button>
+      <button id="btn-refresh-all" class="btn-ghost" title="刷新双库实时状态">↻ 刷新</button>
     </div>
   </header>
 
-  <!-- Governed KPI Telemetry Strip -->
-  <section class="kpi-strip">
-    <div class="kpi-card">
-      <div class="kpi-label">SMT-L01 正式一次良率 (FPY)</div>
-      <div class="kpi-row">
-        <span id="kpi-smt-fpy" class="kpi-val">--</span>
-        <span id="kpi-smt-fpy-diff" class="kpi-badge badge-green">已剔除 EVT/返工</span>
-      </div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">SMT-L01 设备综合效率 (OEE)</div>
-      <div class="kpi-row">
-        <span id="kpi-smt-oee" class="kpi-val">--</span>
-        <span class="kpi-badge badge-blue">剔除计划保养/换线</span>
-      </div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">回流焊 RF-01 非计划停机</div>
-      <div class="kpi-row">
-        <span id="kpi-rf-down" class="kpi-val">--</span>
-        <span class="kpi-badge badge-amber">UNPLANNED_FAULT</span>
-      </div>
-    </div>
-    <div class="kpi-card kpi-clickable" data-jump-tab="actions">
-      <div class="kpi-label">受控 Action 写回队列</div>
-      <div class="kpi-row">
-        <span id="kpi-actions" class="kpi-val">--</span>
-        <span id="kpi-actions-badge" class="kpi-badge badge-amber">人工审批闭环</span>
-      </div>
-    </div>
-    <div class="kpi-card kpi-clickable" data-jump-tab="evals">
-      <div class="kpi-label">Phase 2 评测对比 (20 题)</div>
-      <div class="kpi-row">
-        <span id="kpi-eval-score" class="kpi-val">--</span>
-        <span id="kpi-eval-sub" class="kpi-badge badge-green">Ontology+GraphRAG</span>
-      </div>
-    </div>
-  </section>
-
-  <!-- Main Dual-Pane Workbench -->
-  <main class="workspace">
-    <!-- Left Pane: Governed Agent Chat -->
-    <section class="pane pane-chat">
-      <div class="pane-header">
-        <div style="display:flex;align-items:center;gap:8px;">
-          <span class="pane-title">智能问数与根因推理</span>
-          <button id="btn-new-chat" class="btn-small" title="清空当前多轮上下文">＋ 新建对话</button>
+  <!-- Main Workspace Shell (Full Viewport Height below 52px Topbar) -->
+  <main class="workspace-shell">
+    <!-- ============================================================
+         WORKSPACE 1: Runtime Workbench (Resizable Chat + 5-Tab Explorer)
+         ============================================================ -->
+    <div id="workspace-runtime" class="workspace-view workspace-runtime active" data-workspace-view="runtime">
+      <!-- Left Pane: Governed Agent Chat (Resizable & Collapsible) -->
+      <section id="pane-chat" class="pane pane-chat">
+        <!-- Collapsed Vertical Rail (visible only when .is-collapsed) -->
+        <div class="chat-collapsed-rail">
+          <button
+            id="btn-expand-chat"
+            type="button"
+            class="chat-rail-btn"
+            title="展开智能问答与根因推理栏"
+            aria-label="展开智能问答栏"
+          >
+            <span class="chat-rail-arrow">»</span>
+            <span class="chat-rail-ico" aria-hidden="true">💬</span>
+            <span class="chat-rail-label">展开问答</span>
+          </button>
         </div>
-        <div class="mode-switch" role="tablist">
-          <button class="mode-btn active" data-mode="ontology">本体 + GraphRAG</button>
-          <button class="mode-btn" data-mode="baseline">裸表 Text2SQL</button>
-          <button class="mode-btn" data-mode="vector_rag">纯 Vector RAG</button>
-        </div>
-      </div>
 
-      <!-- Preset Smartphone Manufacturing Scenarios -->
-      <div class="preset-bar">
-        <button class="preset-chip" data-q="请查询 SMT-L01 产线在统计周期内的正式一次良率（FPY）和 OEE 分别是多少？">查 SMT 正式良率与 OEE（口径坑）</button>
-        <button class="preset-chip" data-q="如果车间老编码 MES-PM8550-V1 芯片断供，会波及哪些正在进行中的量产工单？有没有获批二供替代料和可用批次？">老编码断供 3 级 BOM + 二供</button>
-        <button class="preset-chip" data-q="FATP-L01 产线 2026-11-26 白班一次良率是多少？结合 FCT 排查 SOP 说明电流阈值，并核查 WO-202611-108 关联的异常来料批次。">跨模态：FCT 良率 + SOP + 批次</button>
-        <button class="preset-chip" data-q="请核查回流焊 SMT-L01-RF01 的 ALM-TEMP-05 报警与维修 SOP，帮我起草一份 P0 维修派工单提案。">起草受控 Action 维修派工单</button>
-      </div>
-
-      <div id="chat-messages" class="chat-messages">
-        <div class="msg msg-assistant">
-          <div class="msg-meta">DataAgent-Ontology · 就绪</div>
-          <div class="msg-body">
-            欢迎进入智能手机制造业务本体工作台。你可以直接点击上方高频场景，或在下方输入问题：
-            <ul>
-              <li>切换顶部模式可实时对比 <strong>本体 + Hybrid GraphRAG</strong> vs <strong>裸表 Text2SQL</strong> vs <strong>纯 Vector RAG</strong>；</li>
-              <li>每次提问后，右侧图谱会自动<strong>高亮本次推理命中的本体节点与路径</strong>；</li>
-              <li>请求生成维修派工单或隔离异常批次时，会生成<strong>待审批卡片</strong>，点击批准后实时双写 PostgreSQL 与 Neo4j。</li>
-            </ul>
-          </div>
-        </div>
-      </div>
-
-      <form id="chat-form" class="chat-input-bar">
-        <input
-          id="chat-input"
-          type="text"
-          placeholder="输入制造问题，例如：正向追溯 LOT-PM8550-2611B 波及了哪些在制工单？"
-          autocomplete="off"
-        />
-        <button id="chat-submit" type="submit" class="btn-primary">发送推理</button>
-      </form>
-    </section>
-
-    <!-- Right Pane: 4-Tab Ontology Explorer -->
-    <section class="pane pane-right">
-      <div class="tabs-bar">
-        <button class="tab-btn active" data-tab="graph">本体知识图谱</button>
-        <button class="tab-btn" data-tab="stream">实时遥测流 <span id="tab-alert-count" class="count-pill">0</span></button>
-        <button class="tab-btn" data-tab="actions">受控 Action 审批台 <span id="tab-action-count" class="count-pill">0</span></button>
-        <button class="tab-btn" data-tab="evals">EDD 评测看板</button>
-        <button class="tab-btn" data-tab="traces">Trace 与纠偏</button>
-      </div>
-
-      <!-- TAB 1: Live Neo4j Ontology Graph -->
-      <div id="tab-graph" class="tab-panel active">
-        <div class="graph-toolbar">
-          <div id="graph-filters" class="filter-pills"></div>
-          <div class="graph-controls">
-            <input id="graph-search" type="text" class="graph-search-input" placeholder="定位节点 ID..." />
-            <button id="btn-only-highlight" class="btn-small" disabled>仅看命中子图</button>
-            <button id="btn-reset-view" class="btn-small">重置视角</button>
-          </div>
-        </div>
-        <div id="graph-stage" class="graph-stage">
-          <svg id="ontology-svg" width="100%" height="100%"></svg>
-          <div id="graph-legend" class="graph-hint">滚轮缩放 · 拖拽画布或节点 · 点击节点查看实时属性</div>
-        </div>
-        <div id="node-inspector" class="node-inspector">
-          <div class="inspector-empty">点击图谱中任意节点，查看其在 Neo4j 中的实时属性（例如审批后 <code>LOT-PM8550-2611B</code> 状态变为 <code>QUARANTINE</code>）。</div>
-        </div>
-      </div>
-
-      <!-- TAB 2: Real-Time Streaming Telemetry (Redpanda Kafka + Flink) -->
-      <div id="tab-stream" class="tab-panel">
-        <div class="panel-scroll">
-          <div class="section-head">
-            <div>
-              <h3>实时产线遥测流（Redpanda Kafka + Flink SQL 数字孪生）</h3>
-              <p id="stream-meta" class="muted">Topic: factory.telemetry → 1分钟窗口聚合 &amp; OEM红线告警 → factory.alerts + Neo4j实时状态</p>
+        <!-- Expanded Chat Content -->
+        <div class="pane-chat-inner">
+          <div class="pane-header pane-chat-header">
+            <div class="pane-header-left">
+              <span class="pane-title">智能问数与根因推理</span>
+              <button id="btn-new-chat" type="button" class="btn-small" title="清空当前多轮上下文">＋ 新建</button>
+              <button id="btn-collapse-chat" type="button" class="btn-small btn-collapse-pane" title="收起问答栏，全宽查看右侧图谱与运行台">« 收起</button>
             </div>
-            <a href="http://localhost:8081" target="_blank" class="btn-small" style="text-decoration:none;">Flink UI ↗</a>
-          </div>
-          <div id="stream-offline-banner" class="card-box" style="display:none;margin-bottom:10px;border-left:4px solid var(--amber);background:var(--amber-soft);">
-            <div class="action-head" style="margin-bottom:0;">
-              <span>当前实时流容器（Redpanda + Flink）处于<strong>关闭省内存状态</strong>，如需在线注入实时遥测请先开启。</span>
-              <button id="btn-stream-start-inline" class="btn-primary" style="padding:4px 10px;font-size:11.5px;">▶ 一键开启实时流</button>
+            <div class="mode-switch" role="tablist">
+              <button type="button" class="mode-btn active" data-mode="ontology">本体 + GraphRAG</button>
+              <button type="button" class="mode-btn" data-mode="baseline">裸表 Text2SQL</button>
+              <button type="button" class="mode-btn" data-mode="vector_rag">纯 Vector RAG</button>
             </div>
           </div>
-          <div class="preset-bar" style="border-radius:8px;border:1px solid var(--border);margin-bottom:12px;">
-            <button class="btn-small btn-stream-sim" data-fault="none">▶ 发送正常产线心跳</button>
-            <button class="btn-reject btn-stream-sim" data-fault="reflow_overtemp">⚡ 注入回流焊超温 (&gt;253°C)</button>
-            <button class="btn-reject btn-stream-sim" data-fault="mounter_vacuum">⚡ 注入贴片机负压异常 (&gt;-50kPa)</button>
-            <button class="btn-reject btn-stream-sim" data-fault="fct_overcurrent">⚡ 注入 FCT 过流 (&gt;850mA)</button>
-          </div>
-          <h4 style="margin:6px 0;">实时越限告警流（gold.fact_realtime_alerts）</h4>
-          <div id="stream-alerts-list" class="stack-list" style="margin-bottom:14px;"></div>
-          <h4 style="margin:6px 0;">最新 1 分钟滚动窗口遥测（gold.fact_iot_window_1m）</h4>
-          <div id="stream-windows-wrap" class="table-wrap"></div>
-        </div>
-      </div>
 
-      <!-- TAB 3: Kinetic Actions Approval Queue -->
-      <div id="tab-actions" class="tab-panel">
-        <div class="panel-scroll">
-          <div class="section-head">
-            <div>
-              <h3>Palantir 风格两阶段受控写回队列</h3>
-              <p class="muted">Agent 仅能起草提案（PENDING_CONFIRMATION），经工程师点击审批后才执行 PostgreSQL 业务表 + Neo4j 本体节点原子双写。</p>
-            </div>
-            <button id="btn-reload-actions" class="btn-small">刷新队列</button>
+          <!-- Preset Smartphone Manufacturing Scenarios -->
+          <div class="preset-bar">
+            <button type="button" class="preset-chip" data-q="请查询 SMT-L01 产线在统计周期内的正式一次良率（FPY）和 OEE 分别是多少？">查 SMT 正式良率与 OEE（口径坑）</button>
+            <button type="button" class="preset-chip" data-q="如果车间老编码 MES-PM8550-V1 芯片断供，会波及哪些正在进行中的量产工单？有没有获批二供替代料和可用批次？">老编码断供 3 级 BOM + 二供</button>
+            <button type="button" class="preset-chip" data-q="FATP-L01 产线 2026-11-26 白班一次良率是多少？结合 FCT 排查 SOP 说明电流阈值，并核查 WO-202611-108 关联的异常来料批次。">跨模态：FCT 良率 + SOP + 批次</button>
+            <button type="button" class="preset-chip" data-q="请核查回流焊 SMT-L01-RF01 的 ALM-TEMP-05 报警与维修 SOP，帮我起草一份 P0 维修派工单提案。">起草受控 Action 维修派工单</button>
           </div>
-          <div id="actions-list" class="stack-list"></div>
-        </div>
-      </div>
 
-      <!-- TAB 3: EDD Benchmark Dashboard -->
-      <div id="tab-evals" class="tab-panel">
-        <div class="panel-scroll">
-          <div class="section-head">
-            <div>
-              <h3>Phase 2 (v0.2) 三方量化评测对比</h3>
-              <p id="eval-meta" class="muted">加载评测数据中...</p>
+          <div id="chat-messages" class="chat-messages">
+            <div class="msg msg-assistant">
+              <div class="msg-meta">DataAgent-Ontology · 就绪</div>
+              <div class="msg-body">
+                欢迎进入智能手机制造业务本体工作台。你可以直接点击上方高频场景，或在下方输入问题：
+                <ul>
+                  <li>切换顶部模式可实时对比 <strong>本体 + Hybrid GraphRAG</strong> vs <strong>裸表 Text2SQL</strong> vs <strong>纯 Vector RAG</strong>；</li>
+                  <li>每次提问后，右侧图谱会自动<strong>高亮本次推理命中的本体节点与路径</strong>；</li>
+                  <li>请求生成维修派工单或隔离异常批次时，会生成<strong>待审批卡片</strong>，点击批准后实时双写 PostgreSQL 与 Neo4j。</li>
+                </ul>
+              </div>
             </div>
           </div>
-          <div id="eval-bars" class="eval-bars"></div>
-          <div id="eval-table-wrap" class="table-wrap"></div>
+
+          <form id="chat-form" class="chat-input-bar">
+            <input
+              id="chat-input"
+              type="text"
+              placeholder="输入制造问题，例如：正向追溯 LOT-PM8550-2611B 波及了哪些在制工单？"
+              autocomplete="off"
+            />
+            <button id="chat-submit" type="submit" class="btn-primary">发送推理</button>
+          </form>
         </div>
+      </section>
+
+      <!-- Draggable Split Handle: Chat <-> Runtime Explorer -->
+      <div
+        id="runtime-split-handle"
+        class="split-handle"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="调整问答栏与运行台宽度"
+        title="拖拽调整分栏比例 · 双击复位默认 40%"
+      >
+        <span class="split-grip"></span>
       </div>
 
-      <!-- TAB 4: Interaction Traces & Human Feedback -->
-      <div id="tab-traces" class="tab-panel">
-        <div class="panel-scroll">
-          <div class="section-head">
-            <div>
-              <h3>交互审计日志（audit.interaction_trace）与本体纠偏</h3>
-              <p class="muted">记录每次问数的工具链与延迟，工程师可在线批注纠偏意见，用于持续迭代 YAML 本体口径与评测题集。</p>
-            </div>
-            <button id="btn-reload-traces" class="btn-small">刷新 Trace</button>
-          </div>
-          <div id="traces-list" class="stack-list"></div>
+      <!-- Right Pane: Clean 5-Tab Runtime Explorer -->
+      <section id="pane-right" class="pane pane-right">
+        <div class="tabs-bar">
+          <button type="button" class="tab-btn active" data-tab="graph">本体知识图谱</button>
+          <button type="button" class="tab-btn" data-tab="stream">实时遥测流 <span id="tab-alert-count" class="count-pill">0</span></button>
+          <button type="button" class="tab-btn" data-tab="actions">受控 Action 审批台 <span id="tab-action-count" class="count-pill">0</span></button>
+          <button type="button" class="tab-btn" data-tab="evals">EDD 评测看板</button>
+          <button type="button" class="tab-btn" data-tab="traces">Trace 与纠偏</button>
         </div>
-      </div>
-    </section>
+
+        <!-- TAB 1: Live Neo4j Ontology Graph -->
+        <div id="tab-graph" class="tab-panel active">
+          <div class="graph-toolbar">
+            <div id="graph-filters" class="filter-pills"></div>
+            <div class="graph-controls">
+              <input id="graph-search" type="text" class="graph-search-input" placeholder="定位节点 ID..." />
+              <button id="btn-only-highlight" type="button" class="btn-small" disabled>仅看命中子图</button>
+              <button id="btn-reset-view" type="button" class="btn-small">重置视角</button>
+            </div>
+          </div>
+          <div id="graph-stage" class="graph-stage">
+            <svg id="ontology-svg" width="100%" height="100%"></svg>
+            <div id="graph-legend" class="graph-hint">滚轮缩放 · 拖拽画布或节点 · 点击节点查看实时属性</div>
+          </div>
+          <div id="node-inspector" class="node-inspector">
+            <div class="inspector-empty">点击图谱中任意节点，查看其在 Neo4j 中的实时属性（例如审批后 <code>LOT-PM8550-2611B</code> 状态变为 <code>QUARANTINE</code>）。</div>
+          </div>
+        </div>
+
+        <!-- TAB 2: Real-Time Streaming Telemetry (Redpanda Kafka + Flink) -->
+        <div id="tab-stream" class="tab-panel">
+          <div class="panel-scroll">
+            <div class="section-head">
+              <div>
+                <h3>实时产线遥测流（Redpanda Kafka + Flink SQL 数字孪生）</h3>
+                <p id="stream-meta" class="muted">Topic: factory.telemetry → 1分钟窗口聚合 &amp; OEM红线告警 → factory.alerts + Neo4j实时状态</p>
+              </div>
+              <a href="http://localhost:8081" target="_blank" class="btn-small" style="text-decoration:none;">Flink UI ↗</a>
+            </div>
+            <div id="stream-offline-banner" class="card-box" style="display:none;margin-bottom:10px;border-left:4px solid var(--amber);background:var(--amber-soft);">
+              <div class="action-head" style="margin-bottom:0;">
+                <span>当前实时流容器（Redpanda + Flink）处于<strong>关闭省内存状态</strong>，如需在线注入实时遥测请先开启。</span>
+                <button id="btn-stream-start-inline" type="button" class="btn-primary" style="padding:4px 10px;font-size:11.5px;">▶ 一键开启实时流</button>
+              </div>
+            </div>
+            <div class="preset-bar" style="border-radius:8px;border:1px solid var(--border);margin-bottom:12px;">
+              <button type="button" class="btn-small btn-stream-sim" data-fault="none">▶ 发送正常产线心跳</button>
+              <button type="button" class="btn-reject btn-stream-sim" data-fault="reflow_overtemp">⚡ 注入回流焊超温 (&gt;253°C)</button>
+              <button type="button" class="btn-reject btn-stream-sim" data-fault="mounter_vacuum">⚡ 注入贴片机负压异常 (&gt;-50kPa)</button>
+              <button type="button" class="btn-reject btn-stream-sim" data-fault="fct_overcurrent">⚡ 注入 FCT 过流 (&gt;850mA)</button>
+            </div>
+            <h4 style="margin:6px 0;">实时越限告警流（gold.fact_realtime_alerts）</h4>
+            <div id="stream-alerts-list" class="stack-list" style="margin-bottom:14px;"></div>
+            <h4 style="margin:6px 0;">最新 1 分钟滚动窗口遥测（gold.fact_iot_window_1m）</h4>
+            <div id="stream-windows-wrap" class="table-wrap"></div>
+          </div>
+        </div>
+
+        <!-- TAB 3: Kinetic Actions Approval Queue -->
+        <div id="tab-actions" class="tab-panel">
+          <div class="panel-scroll">
+            <div class="section-head">
+              <div>
+                <h3>Palantir 风格两阶段受控写回队列</h3>
+                <p class="muted">Agent 仅能起草提案（PENDING_CONFIRMATION），经工程师点击审批后才执行 PostgreSQL 业务表 + Neo4j 本体节点原子双写。</p>
+              </div>
+              <button id="btn-reload-actions" type="button" class="btn-small">刷新队列</button>
+            </div>
+            <div id="actions-list" class="stack-list"></div>
+          </div>
+        </div>
+
+        <!-- TAB 4: EDD Benchmark Dashboard -->
+        <div id="tab-evals" class="tab-panel">
+          <div class="panel-scroll">
+            <div class="section-head">
+              <div>
+                <h3>Phase 2 (v0.2) 三方量化评测对比</h3>
+                <p id="eval-meta" class="muted">加载评测数据中...</p>
+              </div>
+            </div>
+            <div id="eval-bars" class="eval-bars"></div>
+            <div id="eval-table-wrap" class="table-wrap"></div>
+          </div>
+        </div>
+
+        <!-- TAB 5: Interaction Traces & Human Feedback -->
+        <div id="tab-traces" class="tab-panel">
+          <div class="panel-scroll">
+            <div class="section-head">
+              <div>
+                <h3>交互审计日志（audit.interaction_trace）与本体纠偏</h3>
+                <p class="muted">记录每次问数的工具链与延迟，工程师可在线批注纠偏意见，用于持续迭代 YAML 本体口径与评测题集。</p>
+              </div>
+              <button id="btn-reload-traces" type="button" class="btn-small">刷新 Trace</button>
+            </div>
+            <div id="traces-list" class="stack-list"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ============================================================
+         WORKSPACE 2: Full-Width 3-Pane Ontology Studio IDE
+         ============================================================ -->
+    <div id="tab-studio" class="workspace-view workspace-studio" data-workspace-view="studio">
+      <section class="pane pane-studio">
+        <!-- Studio Top Toolbar -->
+        <div id="studio-toolbar" class="studio-toolbar">
+          <div class="studio-toolbar-left">
+            <span id="studio-status-badge" class="kpi-badge badge-green">已认证</span>
+            <span id="studio-counts-mini" class="studio-counts-mini">加载中...</span>
+          </div>
+          <div class="studio-toolbar-actions">
+            <button id="btn-studio-refresh-schema" type="button" class="btn-small" title="从 PostgreSQL 探查 gold/silver 表结构与样本">↻ 刷新 Schema</button>
+            <button id="btn-studio-ai-draft" type="button" class="btn-small studio-btn-ai" title="基于左侧勾选的 PG 数仓表生成 AI 本体 DRAFT 草案">✨ AI 生成草案</button>
+            <span class="toolbar-sep" aria-hidden="true"></span>
+            <button id="btn-studio-new-obj" type="button" class="btn-small">＋ 对象</button>
+            <button id="btn-studio-new-rel" type="button" class="btn-small">＋ 关系</button>
+            <button id="btn-studio-new-metric" type="button" class="btn-small">＋ 指标</button>
+            <span class="toolbar-sep" aria-hidden="true"></span>
+            <button id="btn-studio-validate" type="button" class="btn-small studio-btn-validate">✓ 校验与 Diff</button>
+            <button id="btn-studio-sync-neo4j" type="button" class="btn-small studio-btn-sync" title="声明式无损 MERGE 增量同步已认证本体入 Neo4j">⚡ 同步入 Neo4j</button>
+            <span class="toolbar-sep" aria-hidden="true"></span>
+            <button id="btn-studio-toggle-left" type="button" class="btn-small active" title="一键折叠/展开左侧 PG 数仓抽屉">◧ 数仓表</button>
+            <button id="btn-studio-toggle-right" type="button" class="btn-small active" title="一键折叠/展开右侧检查器面板">◨ 检查器</button>
+          </div>
+        </div>
+
+        <!-- Inline AI Draft Prompt Bar (Hidden by default) -->
+        <div id="studio-ai-bar" class="studio-ai-bar" hidden>
+          <div class="studio-ai-bar-head">
+            <span class="studio-ai-title">✨ AI 生成本体草案（仅输出 DRAFT 草案，绝不直接写入 YAML）</span>
+            <span id="studio-ai-selected-info" class="muted">已选 0 张表</span>
+          </div>
+          <div class="studio-ai-bar-row">
+            <input
+              id="studio-ai-hint"
+              type="text"
+              class="studio-input"
+              placeholder="可选建模提示，例如：将选中表建模为供应商/缺陷对象，补充 mapping 与指标过滤口径..."
+            />
+            <button id="btn-studio-ai-run" type="button" class="btn-primary studio-btn-sm">生成 DRAFT 草案</button>
+            <button id="btn-studio-ai-cancel" type="button" class="btn-small">收起</button>
+          </div>
+        </div>
+
+        <!-- 3-Column Flex IDE Workbench with Draggable Split Handles -->
+        <div id="studio-workbench" class="studio-workbench">
+          <!-- Left Drawer: PG Warehouse Schema Explorer -->
+          <aside id="studio-schema-drawer" class="studio-drawer">
+            <div class="studio-pane-head">
+              <div class="studio-pane-title-row">
+                <span class="studio-pane-title">PG 数仓 Schema</span>
+                <div class="studio-pane-head-actions">
+                  <span id="studio-schema-sel-count" class="studio-mini-pill">0 已选</span>
+                  <button
+                    id="btn-studio-collapse-left-head"
+                    type="button"
+                    class="studio-drawer-collapse-btn"
+                    title="收起左侧数仓抽屉"
+                    aria-label="收起左侧数仓抽屉"
+                  >«</button>
+                </div>
+              </div>
+              <input
+                id="studio-schema-search"
+                type="text"
+                class="studio-search-input"
+                placeholder="筛选 gold / silver 表名..."
+              />
+            </div>
+            <div id="studio-schema-error" class="studio-offline-note" hidden></div>
+            <div id="studio-schema-list" class="studio-schema-list">
+              <div class="studio-empty-hint">切换到本工作空间后自动探查 PG <code>gold</code> / <code>silver</code> 表结构...</div>
+            </div>
+          </aside>
+
+          <!-- Split Handle 1: Left Schema Drawer <-> Center Canvas -->
+          <div
+            id="studio-split-left"
+            class="split-handle"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="调整数仓抽屉宽度"
+            title="拖拽调整数仓抽屉宽度 · 双击复位默认 270px"
+          >
+            <span class="split-grip"></span>
+          </div>
+
+          <!-- Center Main Area: Native SVG Meta-Model Canvas + Bottom Metrics Drawer -->
+          <div id="studio-center" class="studio-center">
+            <div class="studio-canvas-bar">
+              <div class="studio-legend">
+                <span class="studio-leg-item"><span class="studio-leg-box solid"></span>已认证</span>
+                <span class="studio-leg-item"><span class="studio-leg-box draft"></span>修改/DRAFT</span>
+                <span class="studio-leg-item"><span class="studio-leg-line mapped"></span>已映射</span>
+                <span class="studio-leg-item"><span class="studio-leg-line unmapped"></span>未映射</span>
+              </div>
+              <div class="studio-canvas-ctrls">
+                <button id="btn-studio-auto-layout" type="button" class="btn-small" title="按拓扑层级重新排布对象卡片">自动排布</button>
+                <button id="btn-studio-reset-view" type="button" class="btn-small" title="自适应画布并重置缩放视角">适配画布</button>
+              </div>
+            </div>
+            <div id="studio-svg-stage" class="studio-svg-stage">
+              <svg id="studio-svg" width="100%" height="100%"></svg>
+              <div class="graph-hint">拖拽卡片调整布局 · 滚轮缩放 · 点击节点或关系边编辑</div>
+            </div>
+
+            <!-- Collapsible Bottom Metrics Drawer -->
+            <div id="studio-metrics-drawer" class="studio-metrics-drawer">
+              <div class="studio-metrics-head">
+                <button id="btn-studio-metrics-toggle" type="button" class="studio-metrics-toggle">
+                  <span id="studio-metrics-arrow">▾</span>
+                  <span>指标口径列表 (Metrics · <strong id="studio-metrics-count">0</strong>)</span>
+                </button>
+                <button id="btn-studio-metrics-add" type="button" class="btn-small">＋ 新建指标</button>
+              </div>
+              <div id="studio-metrics-body" class="studio-metrics-body"></div>
+            </div>
+          </div>
+
+          <!-- Split Handle 2: Center Canvas <-> Right Inspector -->
+          <div
+            id="studio-split-right"
+            class="split-handle"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="调整检查器面板宽度"
+            title="拖拽调整检查器面板宽度 · 双击复位默认 380px"
+          >
+            <span class="split-grip"></span>
+          </div>
+
+          <!-- Right Panel: Inspector / AI DRAFT Review / Validate & Certify -->
+          <aside id="studio-right" class="studio-right">
+            <div class="studio-subtabs">
+              <button type="button" class="studio-subtab active" data-studio-view="inspector">属性检查器</button>
+              <button type="button" class="studio-subtab" data-studio-view="drafts">
+                AI DRAFT <span id="studio-draft-count" class="count-pill">0</span>
+              </button>
+              <button type="button" class="studio-subtab" data-studio-view="validate">
+                校验认证 <span id="studio-val-dot" class="studio-val-dot"></span>
+              </button>
+              <button
+                id="btn-studio-collapse-right-head"
+                type="button"
+                class="studio-drawer-collapse-btn"
+                title="收起右侧检查器面板"
+                aria-label="收起右侧检查器面板"
+              >»</button>
+            </div>
+
+            <div id="studio-view-inspector" class="studio-subpanel active"></div>
+            <div id="studio-view-drafts" class="studio-subpanel"></div>
+            <div id="studio-view-validate" class="studio-subpanel"></div>
+          </aside>
+        </div>
+
+        <!-- Native HTML Datalists for PG Table & Column Autocomplete -->
+        <datalist id="dl-studio-tables"></datalist>
+        <datalist id="dl-studio-columns"></datalist>
+      </section>
+    </div>
   </main>
 
   <div id="toast" class="toast" aria-live="polite"></div>
-  <script src="/static/app.js?v=1.2.1"></script>
+  <script src="/static/app.js?v=1.3.1"></script>
 </body>
 </html>

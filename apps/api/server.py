@@ -23,8 +23,19 @@ from pydantic import BaseModel, Field
 from dataagent_ontology.agent_core.baseline_text2sql import BaselineText2SQLAgent
 from dataagent_ontology.agent_core.baseline_vector_rag import BaselineVectorRAGAgent
 from dataagent_ontology.agent_core.ontology_agent import OntologyAgent
-from dataagent_ontology.config import PROJECT_ROOT
+from dataagent_ontology.config import ONTOLOGY_DIR, PROJECT_ROOT, get_settings
+from dataagent_ontology.data_pipeline.declarative_neo4j_sync import (
+    run_declarative_incremental_sync,
+)
+from dataagent_ontology.ontology_loader import load_ontology
 from dataagent_ontology.runtime import AppRuntime
+from dataagent_ontology.studio_service import (
+    certify_and_write_ontology,
+    export_studio_ontology,
+    generate_ai_draft,
+    inspect_warehouse_schema,
+    validate_candidate_ontology,
+)
 
 WEB_DIR = PROJECT_ROOT / "apps" / "web"
 EVAL_RESULTS_DIR = PROJECT_ROOT / "evals" / "results"
@@ -75,6 +86,34 @@ class StreamToggleRequest(BaseModel):
     action: str = Field(pattern="^(start|stop)$")
 
 
+class StudioAiDraftRequest(BaseModel):
+    tables: list[str] = Field(default_factory=list)
+    hint: str = ""
+    table_schemas: list[dict[str, Any]] | None = None
+
+
+class StudioValidateRequest(BaseModel):
+    objects: list[dict[str, Any]]
+    relations: list[dict[str, Any]]
+    metrics: list[dict[str, Any]]
+    check_db: bool = True
+
+
+class StudioCertifyRequest(BaseModel):
+    objects: list[dict[str, Any]]
+    relations: list[dict[str, Any]]
+    metrics: list[dict[str, Any]]
+    check_db: bool = True
+    sync_neo4j: bool = False
+    sync_object_names: list[str] | None = None
+    sync_relation_names: list[str] | None = None
+
+
+class StudioSyncNeo4jRequest(BaseModel):
+    object_names: list[str] | None = None
+    relation_names: list[str] | None = None
+
+
 _STREAMING_SERVICES = ("redpanda", "flink-jobmanager", "flink-taskmanager")
 _STREAMING_CONTAINERS = {
     "redpanda": "dao-redpanda",
@@ -109,22 +148,37 @@ def _inspect_streaming_containers() -> dict[str, Any]:
     }
 
 
-def create_app() -> FastAPI:
+def create_app(
+    ontology_dir: Path | None = None,
+    runtime: AppRuntime | None = None,
+) -> FastAPI:
+    target_ontology_dir = ontology_dir or ONTOLOGY_DIR
     runtime_box: dict[str, AppRuntime] = {}
+    if runtime is not None:
+        runtime_box["rt"] = runtime
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        rt = AppRuntime.create(ensure_action_tables=True)
-        runtime_box["rt"] = rt
+        if "rt" not in runtime_box:
+            rt = AppRuntime.create(ensure_action_tables=True, ontology_dir=target_ontology_dir)
+            runtime_box["rt"] = rt
+            created_here = True
+        else:
+            rt = runtime_box["rt"]
+            created_here = False
         try:
             yield
         finally:
-            rt.close()
-            runtime_box.clear()
+            if created_here:
+                rt.close()
+                runtime_box.clear()
 
     def get_rt() -> AppRuntime:
         if "rt" not in runtime_box:
-            runtime_box["rt"] = AppRuntime.create(ensure_action_tables=True)
+            runtime_box["rt"] = AppRuntime.create(
+                ensure_action_tables=True,
+                ontology_dir=target_ontology_dir,
+            )
         return runtime_box["rt"]
 
     app = FastAPI(
@@ -242,7 +296,8 @@ def create_app() -> FastAPI:
 
     @app.get("/api/graph")
     def get_graph() -> dict[str, Any]:
-        return get_rt().neo4j_store.get_full_graph()
+        rt = get_rt()
+        return rt.neo4j_store.get_full_graph(ontology=rt.ontology)
 
     @app.post("/api/ask")
     def ask_agent(req: AskRequest) -> dict[str, Any]:
@@ -260,7 +315,7 @@ def create_app() -> FastAPI:
             history_dicts = [t.model_dump() for t in req.history]
             resp = agent.ask(req.question, history=history_dicts)
 
-        graph_data = rt.neo4j_store.get_full_graph()
+        graph_data = rt.neo4j_store.get_full_graph(ontology=rt.ontology)
         corpus_text = resp.answer + "\n" + json.dumps(resp.tool_calls, ensure_ascii=False, default=str)
         corpus_upper = corpus_text.upper()
         highlighted_node_ids = [
@@ -391,6 +446,152 @@ def create_app() -> FastAPI:
         if "error" in res:
             raise HTTPException(status_code=404, detail=res["error"])
         return res
+
+    # ------------------------------------------------------------------
+    # Ontology Studio APIs (Warehouse Schema, AI Draft, Validate, Certify, Lossless Neo4j Sync)
+    # ------------------------------------------------------------------
+    @app.get("/api/studio/schema")
+    def studio_get_schema(
+        schemas: str = "gold,silver",
+        sample_limit: int = 5,
+    ) -> dict[str, Any]:
+        schema_tuple = tuple(s.strip() for s in schemas.split(",") if s.strip())
+        settings = runtime_box["rt"].settings if "rt" in runtime_box else get_settings()
+        try:
+            return inspect_warehouse_schema(
+                pg_dsn=settings.postgres_dsn,
+                schemas=schema_tuple,
+                sample_limit=sample_limit,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(
+                status_code=503,
+                detail=f"PostgreSQL warehouse unavailable: {exc}",
+            ) from exc
+
+    @app.get("/api/studio/ontology")
+    def studio_get_ontology() -> dict[str, Any]:
+        return export_studio_ontology(target_ontology_dir)
+
+    @app.post("/api/studio/ai-draft")
+    def studio_ai_draft(req: StudioAiDraftRequest) -> dict[str, Any]:
+        settings = runtime_box["rt"].settings if "rt" in runtime_box else get_settings()
+        existing_ontology = (
+            runtime_box["rt"].ontology
+            if "rt" in runtime_box
+            else load_ontology(target_ontology_dir)
+        )
+
+        if req.table_schemas is not None:
+            selected_schemas = req.table_schemas
+        else:
+            try:
+                inspected = inspect_warehouse_schema(pg_dsn=settings.postgres_dsn)
+            except Exception as exc:  # noqa: BLE001
+                raise HTTPException(
+                    status_code=503,
+                    detail=f"PostgreSQL warehouse unavailable: {exc}",
+                ) from exc
+            all_tables = inspected.get("tables", [])
+            if req.tables:
+                wanted = set(req.tables)
+                selected_schemas = [t for t in all_tables if t.get("full_name") in wanted]
+            else:
+                selected_schemas = all_tables
+
+        return generate_ai_draft(
+            settings=settings,
+            table_schemas=selected_schemas,
+            existing_ontology=existing_ontology,
+            user_hint=req.hint,
+        )
+
+    @app.post("/api/studio/validate")
+    def studio_validate(req: StudioValidateRequest) -> dict[str, Any]:
+        settings = runtime_box["rt"].settings if "rt" in runtime_box else get_settings()
+        return validate_candidate_ontology(
+            candidate={
+                "objects": req.objects,
+                "relations": req.relations,
+                "metrics": req.metrics,
+            },
+            ontology_dir=target_ontology_dir,
+            pg_dsn=settings.postgres_dsn if req.check_db else None,
+            check_db=req.check_db,
+        )
+
+    @app.post("/api/studio/certify")
+    def studio_certify(req: StudioCertifyRequest) -> dict[str, Any]:
+        settings = runtime_box["rt"].settings if "rt" in runtime_box else get_settings()
+        try:
+            cert_res = certify_and_write_ontology(
+                candidate={
+                    "objects": req.objects,
+                    "relations": req.relations,
+                    "metrics": req.metrics,
+                },
+                ontology_dir=target_ontology_dir,
+                pg_dsn=settings.postgres_dsn if req.check_db else None,
+                check_db=req.check_db,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        if "rt" in runtime_box:
+            new_ontology = runtime_box["rt"].reload_ontology(target_ontology_dir)
+        else:
+            new_ontology = load_ontology(target_ontology_dir)
+
+        sync_result: dict[str, Any] | None = None
+        if req.sync_neo4j:
+            try:
+                rt = get_rt()
+                if rt.ontology is not new_ontology:
+                    new_ontology = rt.reload_ontology(target_ontology_dir)
+                raw_sync_result = run_declarative_incremental_sync(
+                    settings=rt.settings,
+                    ontology=new_ontology,
+                    neo4j_driver=rt.neo4j_store.driver,
+                    object_names=req.sync_object_names,
+                    relation_names=req.sync_relation_names,
+                )
+                sync_result = {"status": "ok", **raw_sync_result}
+            except Exception as exc:  # noqa: BLE001
+                sync_result = {"status": "failed", "error": str(exc)}
+
+        return {
+            "certified": cert_res["certified"],
+            "backup_dir": cert_res["backup_dir"],
+            "written_files": cert_res["written_files"],
+            "diffs": cert_res["diffs"],
+            "ontology_counts": {
+                "objects": len(new_ontology.objects),
+                "relations": len(new_ontology.relations),
+                "metrics": len(new_ontology.metrics),
+            },
+            "sync_result": sync_result,
+        }
+
+    @app.post("/api/studio/sync-neo4j")
+    def studio_sync_neo4j(req: StudioSyncNeo4jRequest) -> dict[str, Any]:
+        rt = get_rt()
+        try:
+            return run_declarative_incremental_sync(
+                settings=rt.settings,
+                ontology=rt.ontology,
+                neo4j_driver=rt.neo4j_store.driver,
+                object_names=req.object_names,
+                relation_names=req.relation_names,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(
+                status_code=503,
+                detail=f"Neo4j incremental sync failed: {exc}",
+            ) from exc
 
     return app
 
