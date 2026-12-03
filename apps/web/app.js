@@ -668,8 +668,8 @@ function renderGraphSvg() {
     if (!p1 || !p2) continue;
     const isSelAdj = selId && (e.source === selId || e.target === selId);
     const isHL = isSelAdj || (hasHL && state.highlightedIds.has(e.source) && state.highlightedIds.has(e.target));
-    const stroke = isSelAdj ? "#059669" : isHL ? "#1D4ED8" : "#CBD5E1";
-    const width = isHL ? 2.2 : 1.0;
+    const stroke = isSelAdj ? "#10B981" : isHL ? "#14B8A6" : "#3F3F46";
+    const width = isHL ? 2.0 : 1.0;
     const opacity = (hasHL || selId) && !isHL ? 0.22 : 0.85;
     edgeMarkup += `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${stroke}" stroke-width="${width}" stroke-opacity="${opacity}" />`;
     if (isHL) {
@@ -694,17 +694,17 @@ function renderGraphSvg() {
     const r = isHL || isSel ? 11 : 8;
     const opacity = hasHL && !isHL ? 0.32 : 1.0;
     const ring = isAlert
-      ? `<circle cx="${pos.x}" cy="${pos.y}" r="${r + 5}" fill="none" stroke="#DC2626" stroke-width="2" stroke-dasharray="3 2" />`
+      ? `<circle cx="${pos.x}" cy="${pos.y}" r="${r + 5}" fill="none" stroke="#EF4444" stroke-width="1.8" stroke-dasharray="3 2" />`
       : isHL
-      ? `<circle cx="${pos.x}" cy="${pos.y}" r="${r + 5}" fill="rgba(29,78,216,0.14)" stroke="#1D4ED8" stroke-width="2" />`
+      ? `<circle cx="${pos.x}" cy="${pos.y}" r="${r + 5}" fill="rgba(20,184,166,0.16)" stroke="#14B8A6" stroke-width="1.8" />`
       : "";
 
     const shortId = n.id.length > 18 ? n.id.slice(0, 17) + "…" : n.id;
     nodeMarkup += `
       <g class="g-node" data-nid="${esc(n.id)}" opacity="${opacity}" style="cursor:pointer;">
         ${ring}
-        <circle cx="${pos.x}" cy="${pos.y}" r="${r}" fill="${isAlert ? "#DC2626" : meta.color}" stroke="#FFFFFF" stroke-width="${isSel ? 3 : 1.8}" />
-        <text x="${pos.x}" y="${pos.y + r + 11}" text-anchor="middle" font-size="9.5" font-family="var(--mono)" fill="#0F172A" font-weight="${isHL || isSel ? 700 : 500}">${esc(shortId)}</text>
+        <circle cx="${pos.x}" cy="${pos.y}" r="${r}" fill="${isAlert ? "#EF4444" : meta.color}" stroke="#111113" stroke-width="${isSel ? 2.5 : 1.6}" />
+        <text x="${pos.x}" y="${pos.y + r + 12}" text-anchor="middle" font-size="9.5" font-family="var(--mono)" fill="${isHL || isSel ? "#F4F4F5" : "#A1A1AA"}" font-weight="${isHL || isSel ? 600 : 500}">${esc(shortId)}</text>
       </g>`;
   }
 
@@ -1591,12 +1591,12 @@ function renderStudioCanvas() {
     const isMapped = Boolean(r.mapping && r.mapping.source_table);
 
     const stroke = isSel
-      ? "#1D4ED8"
+      ? "#14B8A6"
       : isDraft
-      ? "#D97706"
+      ? "#F59E0B"
       : isMapped
-      ? "#059669"
-      : "#94A3B8";
+      ? "#10B981"
+      : "#52525B";
     const dash = isDraft ? 'stroke-dasharray="5 3"' : !isMapped && !isSel ? 'stroke-dasharray="3 3"' : "";
     const strokeWidth = isSel ? 2.4 : isDraft ? 2 : isMapped ? 1.7 : 1.3;
     const markerId = isSel
@@ -1658,17 +1658,17 @@ function renderStudioCanvas() {
 
     const shortRel = r.name.length > 20 ? r.name.slice(0, 19) + "…" : r.name;
     const pillW = Math.max(58, shortRel.length * 6.2 + 20);
-    const pillBg = isSel ? "#EFF6FF" : isDraft ? "#FFFBEB" : "#FFFFFF";
-    const pillStroke = isSel ? "#93C5FD" : isDraft ? "#FCD34D" : "#E2E8F0";
+    const pillBg = isSel ? "#132A28" : isDraft ? "#292112" : "#18181B";
+    const pillStroke = isSel ? "#14B8A6" : isDraft ? "#F59E0B" : "#27272A";
 
     edgesMarkup += `
       <g class="studio-edge" data-rel-name="${esc(r.name)}" style="cursor:pointer;">
         <path d="${pathD}" fill="none" stroke="transparent" stroke-width="14" />
         <path d="${pathD}" fill="none" stroke="${stroke}" stroke-width="${strokeWidth}" ${dash} marker-end="url(#${markerId})" />
         <g transform="translate(${labelX.toFixed(1)}, ${labelY.toFixed(1)})">
-          <rect x="${(-pillW / 2).toFixed(1)}" y="-9" width="${pillW.toFixed(1)}" height="18" rx="4" fill="${pillBg}" stroke="${pillStroke}" stroke-width="1" />
-          <circle cx="${(-pillW / 2 + 7).toFixed(1)}" cy="0" r="2.8" fill="${isMapped ? "#059669" : "#CBD5E1"}" />
-          <text x="4" y="3.5" text-anchor="middle" font-size="9" font-family="var(--mono)" fill="${isSel ? "#1D4ED8" : isDraft ? "#B45309" : "#334155"}" font-weight="${isSel ? 700 : 600}">${esc(shortRel)}</text>
+          <rect x="${(-pillW / 2).toFixed(1)}" y="-9" width="${pillW.toFixed(1)}" height="18" rx="3" fill="${pillBg}" stroke="${pillStroke}" stroke-width="1" />
+          <circle cx="${(-pillW / 2 + 7).toFixed(1)}" cy="0" r="2.6" fill="${isMapped ? "#10B981" : "#52525B"}" />
+          <text x="4" y="3.5" text-anchor="middle" font-size="9" font-family="var(--mono)" fill="${isSel ? "#2DD4BF" : isDraft ? "#FBBF24" : "#A1A1AA"}" font-weight="${isSel ? 700 : 500}">${esc(shortRel)}</text>
         </g>
         <title>${esc(r.name)} (${esc(r.from_object)} → ${esc(r.to_object)})${isMapped ? ` · mapping: ${r.mapping.source_table}` : " · 未配置 mapping"}</title>
       </g>`;
@@ -1683,18 +1683,18 @@ function renderStudioCanvas() {
     const isDraft = Boolean(itemState);
     const isSel = studio.selected?.kind === "object" && studio.selected?.name === o.name;
 
-    const borderStroke = isSel ? "#1D4ED8" : isDraft ? "#D97706" : "#CBD5E1";
-    const borderWidth = isSel ? 2.3 : isDraft ? 2 : 1.25;
+    const borderStroke = isSel ? "#14B8A6" : isDraft ? "#F59E0B" : "#27272A";
+    const borderWidth = isSel ? 2.0 : isDraft ? 1.8 : 1.0;
     const borderDash = isDraft && !isSel ? 'stroke-dasharray="5 3"' : "";
-    const cardFill = isDraft ? "#FFFDF7" : "#FFFFFF";
+    const cardFill = isDraft ? "#221D14" : "#18181B";
     const selHalo = isSel
-      ? `<rect x="-3.5" y="-3.5" width="${STUDIO_CARD_W + 7}" height="${STUDIO_CARD_H + 7}" rx="10" fill="none" stroke="rgba(29,78,216,0.22)" stroke-width="4" />`
+      ? `<rect x="-3" y="-3" width="${STUDIO_CARD_W + 6}" height="${STUDIO_CARD_H + 6}" rx="6" fill="none" stroke="rgba(20,184,166,0.28)" stroke-width="2" />`
       : "";
 
     const badgeText = itemState === "draft" ? "DRAFT" : itemState === "new" ? "新增" : itemState === "modified" ? "已改" : "";
     const statusPill = badgeText
-      ? `<rect x="${STUDIO_CARD_W - 44}" y="7" width="37" height="15" rx="3" fill="#FEF3C7" stroke="#F59E0B" stroke-width="0.9" />
-         <text x="${STUDIO_CARD_W - 25.5}" y="17.5" text-anchor="middle" font-size="8.5" font-family="var(--mono)" font-weight="700" fill="#B45309">${badgeText}</text>`
+      ? `<rect x="${STUDIO_CARD_W - 44}" y="7" width="37" height="15" rx="2" fill="rgba(245,158,11,0.16)" stroke="#F59E0B" stroke-width="0.9" />
+         <text x="${STUDIO_CARD_W - 25.5}" y="17.5" text-anchor="middle" font-size="8.5" font-family="var(--mono)" font-weight="600" fill="#FBBF24">${badgeText}</text>`
       : "";
 
     const dispName = (o.display_name || o.name).length > 11 ? (o.display_name || o.name).slice(0, 10) + "…" : (o.display_name || o.name);
@@ -1705,14 +1705,14 @@ function renderStudioCanvas() {
     nodesMarkup += `
       <g class="studio-node" data-obj-name="${esc(o.name)}" transform="translate(${pos.x.toFixed(1)}, ${pos.y.toFixed(1)})" style="cursor:grab;">
         ${selHalo}
-        <rect x="0" y="0" width="${STUDIO_CARD_W}" height="${STUDIO_CARD_H}" rx="8" fill="${cardFill}" stroke="${borderStroke}" stroke-width="${borderWidth}" ${borderDash} filter="url(#studio-card-shadow)" />
-        <rect x="0" y="0" width="5.5" height="${STUDIO_CARD_H}" rx="3" fill="${meta.color}" />
+        <rect x="0" y="0" width="${STUDIO_CARD_W}" height="${STUDIO_CARD_H}" rx="5" fill="${cardFill}" stroke="${borderStroke}" stroke-width="${borderWidth}" ${borderDash} />
+        <rect x="0" y="0" width="4" height="${STUDIO_CARD_H}" rx="2" fill="${meta.color}" />
         ${statusPill}
-        <text x="13" y="20" font-size="12" font-family="var(--sans)" font-weight="700" fill="#0F172A">${esc(dispName)}</text>
-        <text x="13" y="36" font-size="10.5" font-family="var(--mono)" font-weight="600" fill="#475569">${esc(o.name)}</text>
-        <text x="13" y="52" font-size="9.5" font-family="var(--mono)" fill="#0F766E">${esc(tblShort)}</text>
-        <text x="13" y="68" font-size="9.5" font-family="var(--mono)" fill="#1D4ED8">PK: ${esc(pkShort)}</text>
-        <text x="${STUDIO_CARD_W - 9}" y="68" text-anchor="end" font-size="9" font-family="var(--mono)" fill="#64748B">${propCnt} 字段</text>
+        <text x="13" y="20" font-size="12" font-family="var(--sans)" font-weight="600" fill="#F4F4F5">${esc(dispName)}</text>
+        <text x="13" y="36" font-size="10.5" font-family="var(--mono)" font-weight="500" fill="#A1A1AA">${esc(o.name)}</text>
+        <text x="13" y="52" font-size="9.5" font-family="var(--mono)" fill="#2DD4BF">${esc(tblShort)}</text>
+        <text x="13" y="68" font-size="9.5" font-family="var(--mono)" fill="#D4D4D8">PK: ${esc(pkShort)}</text>
+        <text x="${STUDIO_CARD_W - 9}" y="68" text-anchor="end" font-size="9" font-family="var(--mono)" fill="#71717A">${propCnt} 字段</text>
         <title>${esc(o.display_name || o.name)} (${esc(o.name)})\nTable: ${esc(o.gold_table || "-")}\nPK: ${esc(o.primary_key || "-")}</title>
       </g>`;
   }
@@ -1723,16 +1723,16 @@ function renderStudioCanvas() {
         <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0F172A" flood-opacity="0.08" />
       </filter>
       <marker id="studio-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-        <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#94A3B8" />
+        <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#52525B" />
       </marker>
       <marker id="studio-arrow-mapped" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-        <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#059669" />
+        <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#10B981" />
       </marker>
       <marker id="studio-arrow-sel" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-        <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#1D4ED8" />
+        <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#14B8A6" />
       </marker>
       <marker id="studio-arrow-draft" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-        <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#D97706" />
+        <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#F59E0B" />
       </marker>
     </defs>
     <g id="studio-viewport" transform="translate(${x.toFixed(1)},${y.toFixed(1)}) scale(${scale.toFixed(3)})">
@@ -3158,10 +3158,10 @@ function renderSyncResultSummaryHtml(syncRes) {
   if (!syncRes) return "";
   if (syncRes.status === "failed") {
     return `
-      <div class="studio-certify-result" style="background:#FFFBEB;border-color:#FCD34D;border-left-color:var(--amber, #D97706);color:#92400E;">
-        <div><strong>⚠ YAML 认证已生效并热刷新，但 Neo4j 增量入图失败</strong></div>
+      <div class="studio-certify-result" style="background:var(--amber-soft);border-color:var(--amber-border);border-left-color:var(--amber);color:#FDE68A;">
+        <div><strong>YAML 认证已生效并热刷新，但 Neo4j 增量入图失败</strong></div>
         <div>失败原因：<code>${esc(syncRes.error || "未知错误")}</code></div>
-        <div class="muted" style="color:#92400E;">无需重复认证，可稍后点击“⚡ 同步入 Neo4j”重试。</div>
+        <div class="muted" style="color:#FDE68A;">无需重复认证，可稍后点击“同步入 Neo4j”重试。</div>
       </div>`;
   }
   const objPairs = Object.entries(syncRes.synced_objects || {})
@@ -3172,11 +3172,11 @@ function renderSyncResultSummaryHtml(syncRes) {
     .join(" ");
   const skipped = syncRes.skipped_relations_without_mapping || [];
   return `
-    <div class="studio-certify-result" style="background:#EFF6FF;border-color:#93C5FD;border-left-color:var(--cobalt);color:#1E3A8A;">
-      <div><strong>⚡ 声明式无损 MERGE 同步结果</strong></div>
+    <div class="studio-certify-result" style="background:var(--cobalt-soft);border-color:var(--cobalt-border);border-left-color:var(--cobalt);color:#CCFBF1;">
+      <div><strong>声明式无损 MERGE 同步结果</strong></div>
       <div>已同步对象节点：${objPairs || "无"}</div>
       <div>已同步关系边：${relPairs || "无"}</div>
-      ${skipped.length ? `<div class="muted" style="color:#475569;">跳过未配置 mapping 的关系 (${skipped.length})：${esc(skipped.join(", "))}</div>` : ""}
+      ${skipped.length ? `<div class="muted">跳过未配置 mapping 的关系 (${skipped.length})：${esc(skipped.join(", "))}</div>` : ""}
     </div>`;
 }
 
@@ -3203,16 +3203,16 @@ function renderStudioValidate() {
 
   const errorsHtml =
     v?.errors?.length
-      ? `<div class="studio-sec-box" style="border-color:#FCA5A5;background:#FEF2F2;">
-           <div class="studio-sec-head" style="color:var(--crimson);"><span>阻断错误 (${v.errors.length})</span></div>
+      ? `<div class="studio-sec-box" style="border-color:var(--crimson-border);background:var(--crimson-soft);">
+           <div class="studio-sec-head" style="color:#FCA5A5;"><span>阻断错误 (${v.errors.length})</span></div>
            <ul class="studio-msg-list errors">${v.errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>
          </div>`
       : "";
 
   const warningsHtml =
     v?.warnings?.length
-      ? `<div class="studio-sec-box" style="border-color:#FDE68A;background:#FFFBEB;">
-           <div class="studio-sec-head" style="color:#92400E;"><span>告警提示 (${v.warnings.length})</span></div>
+      ? `<div class="studio-sec-box" style="border-color:var(--amber-border);background:var(--amber-soft);">
+           <div class="studio-sec-head" style="color:#FDE68A;"><span>告警提示 (${v.warnings.length})</span></div>
            <ul class="studio-msg-list warnings">${v.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>
          </div>`
       : "";

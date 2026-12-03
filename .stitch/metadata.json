@@ -1,0 +1,44 @@
+{
+  "projectId": "10795566871557728634",
+  "title": "DataAgent-Ontology Workbench Redesign",
+  "designSystem": {
+    "assetName": "assets/95ffab10cf3643bd9f182d0f36f59ae1",
+    "displayName": "Precision Dark Industrial Command Console",
+    "colorMode": "DARK",
+    "fonts": ["IBM Plex Sans", "Noto Sans SC", "JetBrains Mono"],
+    "roundness": "ROUND_FOUR"
+  },
+  "localSnapshots": {
+    "runtime": ".stitch/runtime.html"
+  },
+  "screens": [
+    {
+      "id": "0c22dfca6e954de5ba650dbefdd2e6af",
+      "role": "base",
+      "title": "DataAgent-Ontology 智能问答与运行台（基准稿 · 钢蓝精密风）",
+      "screenshotFile": "projects/10795566871557728634/files/884a906fa1bd4a7287edf2e541defca0",
+      "htmlFile": "projects/10795566871557728634/files/67ee842b9b414459abb10f494120002e"
+    },
+    {
+      "id": "9f85db657f6a4efea959bbe6a1ba627c",
+      "role": "variant-1",
+      "title": "超紧凑航空级 SCADA 变体",
+      "screenshotFile": "projects/10795566871557728634/files/7ca5b5fa2267475bb225768fb382579e",
+      "htmlFile": "projects/10795566871557728634/files/5984c4ae8d984feab8197693ff66073d"
+    },
+    {
+      "id": "0a49ba92e4c046a2ae95c622fdd74821",
+      "role": "variant-2",
+      "title": "Palantir Foundry 暖石墨变体",
+      "screenshotFile": "projects/10795566871557728634/files/bc56c961f0a74c0eb883cc4fb52af490",
+      "htmlFile": "projects/10795566871557728634/files/fc3a1e9345ff49a3b4c89ab27f4b49df"
+    },
+    {
+      "id": "5e1daa8323084e268579d875888519ff",
+      "role": "variant-3",
+      "title": "高对比度蓝图终端变体",
+      "screenshotFile": "projects/10795566871557728634/files/2bb4d1b737294598904a1b682577508b",
+      "htmlFile": "projects/10795566871557728634/files/78e52d2cf91e45b2a05ed5bc95b8a6db"
+    }
+  ]
+}

@@ -29,3 +29,6 @@ evals/results/
 
 # Ontology Studio YAML backups
 ontology/.backups/
+
+# Stitch temporary captured snapshots
+.stitch/*.html

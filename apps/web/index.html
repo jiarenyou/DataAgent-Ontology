@@ -1,13 +1,16 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" class="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>DataAgent-Ontology · 智能手机制造本体工作台</title>
-  <link rel="stylesheet" href="/static/styles.css?v=1.3.1" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css?v=2.0.0" />
 </head>
 <body>
-  <!-- Top Engineering Header (52px · 3-Section Dual Workspace Nav) -->
+  <!-- Top Engineering Header (48px · 3-Section Dual Workspace Nav) -->
   <header class="topbar">
     <div class="brand">
       <span class="brand-mark">DO</span>
@@ -26,7 +29,10 @@
         aria-selected="true"
         data-workspace="runtime"
       >
-        <span class="nav-ico" aria-hidden="true">💬</span>
+        <svg class="nav-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="4 17 10 11 4 5"></polyline>
+          <line x1="12" y1="19" x2="20" y2="19"></line>
+        </svg>
         <span>智能问答与运行台</span>
       </button>
       <button
@@ -38,7 +44,12 @@
         data-workspace="studio"
         data-tab="studio"
       >
-        <span class="nav-ico" aria-hidden="true">🧩</span>
+        <svg class="nav-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+          <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+          <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+          <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+        </svg>
         <span>本体建模工坊</span>
         <span id="tab-studio-badge" class="count-pill studio-tab-pill" style="display:none;">0</span>
       </button>
@@ -55,7 +66,7 @@
         <div id="stream-help-wrap" class="help-tooltip-wrap">
           <button id="btn-stream-help" type="button" class="help-q" aria-label="实时流引擎说明" aria-expanded="false">?</button>
           <div id="stream-help-popover" class="help-popover" hidden>
-            <div class="help-title">⚡ 实时遥测流引擎（Redpanda Kafka + Flink 1.20）</div>
+            <div class="help-title">实时遥测流引擎（Redpanda Kafka + Flink 1.20）</div>
             <div class="help-sec">
               <div class="help-sec-h">1. 应用场景</div>
               <p>用于演练制造业实时 IoT 传感器采集、超限告警与 Neo4j 本体节点动态变红（数字孪生）。日常仅需历史指标问数、BOM/批次追溯、SOP/说明书检索与 Action 审批时，可一键关闭以释放约 <strong>2.4 GB</strong> Docker 内存。</p>
@@ -74,15 +85,21 @@
                 <li><strong>三端落库同步</strong>：Kafka（<code>factory.telemetry</code> → <code>factory.alerts</code>）、PostgreSQL（原始表 <code>raw_iot_telemetry</code> / 窗口表 <code>fact_iot_window_1m</code> / 告警表 <code>fact_realtime_alerts</code>）、Neo4j（实时更新 <code>Machine</code> 节点读数与 <code>ALARM</code> 状态）。</li>
               </ul>
             </div>
-            <div class="help-foot">✓ 关闭后<strong>完全不影响</strong>核心 PG 数仓、Neo4j 本体图谱、31 份知识文档检索与多轮问数。</div>
+            <div class="help-foot">关闭后<strong>完全不影响</strong>核心 PG 数仓、Neo4j 本体图谱、31 份知识文档检索与多轮问数。</div>
           </div>
         </div>
       </div>
-      <button id="btn-refresh-all" class="btn-ghost" title="刷新双库实时状态">↻ 刷新</button>
+      <button id="btn-refresh-all" class="btn-ghost" title="刷新双库实时状态">
+        <svg class="btn-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="23 4 23 10 17 10"></polyline>
+          <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+        </svg>
+        <span>刷新</span>
+      </button>
     </div>
   </header>
 
-  <!-- Main Workspace Shell (Full Viewport Height below 52px Topbar) -->
+  <!-- Main Workspace Shell (Full Viewport Height below 48px Topbar) -->
   <main class="workspace-shell">
     <!-- ============================================================
          WORKSPACE 1: Runtime Workbench (Resizable Chat + 5-Tab Explorer)
@@ -99,8 +116,10 @@
             title="展开智能问答与根因推理栏"
             aria-label="展开智能问答栏"
           >
-            <span class="chat-rail-arrow">»</span>
-            <span class="chat-rail-ico" aria-hidden="true">💬</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="13 17 18 12 13 7"></polyline>
+              <polyline points="6 17 11 12 6 7"></polyline>
+            </svg>
             <span class="chat-rail-label">展开问答</span>
           </button>
         </div>
@@ -110,8 +129,14 @@
           <div class="pane-header pane-chat-header">
             <div class="pane-header-left">
               <span class="pane-title">智能问数与根因推理</span>
-              <button id="btn-new-chat" type="button" class="btn-small" title="清空当前多轮上下文">＋ 新建</button>
-              <button id="btn-collapse-chat" type="button" class="btn-small btn-collapse-pane" title="收起问答栏，全宽查看右侧图谱与运行台">« 收起</button>
+              <button id="btn-new-chat" type="button" class="btn-small" title="清空当前多轮上下文">
+                <svg class="btn-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                <span>新建</span>
+              </button>
+              <button id="btn-collapse-chat" type="button" class="btn-small btn-collapse-pane" title="收起问答栏，全宽查看右侧图谱与运行台">
+                <svg class="btn-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="11 17 6 12 11 7"></polyline><polyline points="18 17 13 12 18 7"></polyline></svg>
+                <span>收起</span>
+              </button>
             </div>
             <div class="mode-switch" role="tablist">
               <button type="button" class="mode-btn active" data-mode="ontology">本体 + GraphRAG</button>
@@ -205,21 +230,21 @@
               </div>
               <a href="http://localhost:8081" target="_blank" class="btn-small" style="text-decoration:none;">Flink UI ↗</a>
             </div>
-            <div id="stream-offline-banner" class="card-box" style="display:none;margin-bottom:10px;border-left:4px solid var(--amber);background:var(--amber-soft);">
+            <div id="stream-offline-banner" class="card-box stream-offline-banner" style="display:none;">
               <div class="action-head" style="margin-bottom:0;">
                 <span>当前实时流容器（Redpanda + Flink）处于<strong>关闭省内存状态</strong>，如需在线注入实时遥测请先开启。</span>
-                <button id="btn-stream-start-inline" type="button" class="btn-primary" style="padding:4px 10px;font-size:11.5px;">▶ 一键开启实时流</button>
+                <button id="btn-stream-start-inline" type="button" class="btn-primary btn-compact">一键开启实时流</button>
               </div>
             </div>
-            <div class="preset-bar" style="border-radius:8px;border:1px solid var(--border);margin-bottom:12px;">
-              <button type="button" class="btn-small btn-stream-sim" data-fault="none">▶ 发送正常产线心跳</button>
-              <button type="button" class="btn-reject btn-stream-sim" data-fault="reflow_overtemp">⚡ 注入回流焊超温 (&gt;253°C)</button>
-              <button type="button" class="btn-reject btn-stream-sim" data-fault="mounter_vacuum">⚡ 注入贴片机负压异常 (&gt;-50kPa)</button>
-              <button type="button" class="btn-reject btn-stream-sim" data-fault="fct_overcurrent">⚡ 注入 FCT 过流 (&gt;850mA)</button>
+            <div class="preset-bar stream-sim-bar">
+              <button type="button" class="btn-small btn-stream-sim" data-fault="none">发送正常产线心跳</button>
+              <button type="button" class="btn-reject btn-stream-sim" data-fault="reflow_overtemp">注入回流焊超温 (&gt;253°C)</button>
+              <button type="button" class="btn-reject btn-stream-sim" data-fault="mounter_vacuum">注入贴片机负压异常 (&gt;-50kPa)</button>
+              <button type="button" class="btn-reject btn-stream-sim" data-fault="fct_overcurrent">注入 FCT 过流 (&gt;850mA)</button>
             </div>
-            <h4 style="margin:6px 0;">实时越限告警流（gold.fact_realtime_alerts）</h4>
+            <h4 class="sub-section-title">实时越限告警流（gold.fact_realtime_alerts）</h4>
             <div id="stream-alerts-list" class="stack-list" style="margin-bottom:14px;"></div>
-            <h4 style="margin:6px 0;">最新 1 分钟滚动窗口遥测（gold.fact_iot_window_1m）</h4>
+            <h4 class="sub-section-title">最新 1 分钟滚动窗口遥测（gold.fact_iot_window_1m）</h4>
             <div id="stream-windows-wrap" class="table-wrap"></div>
           </div>
         </div>
@@ -280,25 +305,25 @@
             <span id="studio-counts-mini" class="studio-counts-mini">加载中...</span>
           </div>
           <div class="studio-toolbar-actions">
-            <button id="btn-studio-refresh-schema" type="button" class="btn-small" title="从 PostgreSQL 探查 gold/silver 表结构与样本">↻ 刷新 Schema</button>
-            <button id="btn-studio-ai-draft" type="button" class="btn-small studio-btn-ai" title="基于左侧勾选的 PG 数仓表生成 AI 本体 DRAFT 草案">✨ AI 生成草案</button>
+            <button id="btn-studio-refresh-schema" type="button" class="btn-small" title="从 PostgreSQL 探查 gold/silver 表结构与样本">刷新 Schema</button>
+            <button id="btn-studio-ai-draft" type="button" class="btn-small studio-btn-ai" title="基于左侧勾选的 PG 数仓表生成 AI 本体 DRAFT 草案">AI 生成草案</button>
             <span class="toolbar-sep" aria-hidden="true"></span>
             <button id="btn-studio-new-obj" type="button" class="btn-small">＋ 对象</button>
             <button id="btn-studio-new-rel" type="button" class="btn-small">＋ 关系</button>
             <button id="btn-studio-new-metric" type="button" class="btn-small">＋ 指标</button>
             <span class="toolbar-sep" aria-hidden="true"></span>
-            <button id="btn-studio-validate" type="button" class="btn-small studio-btn-validate">✓ 校验与 Diff</button>
-            <button id="btn-studio-sync-neo4j" type="button" class="btn-small studio-btn-sync" title="声明式无损 MERGE 增量同步已认证本体入 Neo4j">⚡ 同步入 Neo4j</button>
+            <button id="btn-studio-validate" type="button" class="btn-small studio-btn-validate">校验与 Diff</button>
+            <button id="btn-studio-sync-neo4j" type="button" class="btn-small studio-btn-sync" title="声明式无损 MERGE 增量同步已认证本体入 Neo4j">同步入 Neo4j</button>
             <span class="toolbar-sep" aria-hidden="true"></span>
-            <button id="btn-studio-toggle-left" type="button" class="btn-small active" title="一键折叠/展开左侧 PG 数仓抽屉">◧ 数仓表</button>
-            <button id="btn-studio-toggle-right" type="button" class="btn-small active" title="一键折叠/展开右侧检查器面板">◨ 检查器</button>
+            <button id="btn-studio-toggle-left" type="button" class="btn-small active" title="一键折叠/展开左侧 PG 数仓抽屉">数仓表</button>
+            <button id="btn-studio-toggle-right" type="button" class="btn-small active" title="一键折叠/展开右侧检查器面板">检查器</button>
           </div>
         </div>
 
         <!-- Inline AI Draft Prompt Bar (Hidden by default) -->
         <div id="studio-ai-bar" class="studio-ai-bar" hidden>
           <div class="studio-ai-bar-head">
-            <span class="studio-ai-title">✨ AI 生成本体草案（仅输出 DRAFT 草案，绝不直接写入 YAML）</span>
+            <span class="studio-ai-title">AI 生成本体草案（仅输出 DRAFT 草案，绝不直接写入 YAML）</span>
             <span id="studio-ai-selected-info" class="muted">已选 0 张表</span>
           </div>
           <div class="studio-ai-bar-row">
@@ -433,6 +458,6 @@
   </main>
 
   <div id="toast" class="toast" aria-live="polite"></div>
-  <script src="/static/app.js?v=1.3.1"></script>
+  <script src="/static/app.js?v=2.0.0"></script>
 </body>
 </html>
