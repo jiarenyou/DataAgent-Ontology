@@ -1,8 +1,8 @@
 -- =====================================================================
--- DataAgent-Ontology (v1.2): Apache Flink SQL Real-Time Telemetry Job
+-- DataAgent-Ontology (v2.0): Apache Flink SQL Real-Time Telemetry & SPC Job
 -- Source : Redpanda (Kafka-compatible) Topic `factory.telemetry`
 -- Sinks  : Kafka Topic `factory.alerts` + PostgreSQL JDBC Gold Tables
--- Rules  : Aligned with gold.dim_equipment_spec (extracted from OEM manuals)
+-- Rules  : Aligned with gold.dim_equipment_spec + v2.0 SPC CPK/Drift Monitoring
 -- =====================================================================
 
 -- 1. Kafka Source Table (Smartphone Factory UNS Telemetry Stream)

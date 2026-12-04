@@ -141,6 +141,34 @@ def _full_db_schema_map() -> dict[str, set[str]]:
             "status",
             "approved_by",
         },
+        "gold.dim_fixture_slot": {
+            "fixture_id",
+            "fixture_name",
+            "machine_id",
+            "slot_no",
+            "fixture_type",
+            "probe_cycle_count",
+            "status",
+        },
+        "gold.dim_placement_head": {
+            "head_id",
+            "machine_id",
+            "nozzle_model",
+            "feeder_slot",
+            "head_seq",
+            "status",
+        },
+        "gold.dim_unit_sn": {
+            "unit_sn",
+            "work_order_id",
+            "product_part_id",
+            "line_id",
+            "panel_id",
+            "panel_cavity",
+            "pmic_lot_id",
+            "current_stage",
+            "quality_status",
+        },
         "gold.fact_production_daily": {
             "prod_date",
             "line_id",
@@ -207,8 +235,8 @@ def test_relation_mapping_backward_compatible_and_regex_guardrails() -> None:
 
     # Existing repository ontology still loads cleanly
     reg = load_ontology()
-    assert len(reg.objects) == 9
-    assert len(reg.relations) == 17
+    assert len(reg.objects) == 12
+    assert len(reg.relations) == 20
 
     # Invalid table names blocked (non-whitelisted schema or injection)
     for bad_table in (
@@ -945,8 +973,8 @@ def test_fastapi_studio_endpoints(tmp_path: Path) -> None:
     ont_resp = client.get("/api/studio/ontology")
     assert ont_resp.status_code == 200
     ont_data = ont_resp.json()
-    assert len(ont_data["objects"]) == 9
-    assert len(ont_data["relations"]) == 17
+    assert len(ont_data["objects"]) == 12
+    assert len(ont_data["relations"]) == 20
     assert len(ont_data["metrics"]) == 4
     assert "objects_meta" in ont_data
     assert "raw_yaml" in ont_data

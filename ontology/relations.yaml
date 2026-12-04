@@ -1,5 +1,5 @@
-version: "1.0"
-description: "智能手机制造本体边关系与受限跳数图遍历契约（强制 2-3 跳以内，含 SOP 知识锚定边与动力学维修单边）"
+version: "2.0"
+description: "智能手机制造本体边关系与受限跳数图遍历契约（强制 2-3 跳以内，含 4M1E 治具/吸嘴/SN、SOP 知识锚定边与动力学维修单边）"
 
 max_traversal_hops: 3
 
@@ -124,7 +124,7 @@ relations:
   - name: SUSPECTED_CAUSE_OF
     from_object: MaterialLot
     to_object: FailureMode
-    description: "经良率异常聚类或质量调查关联的疑似异常来料批次"
+    description: "由 4M1E 统计学共性归因引擎动态计算并核实后写回的异常来料批次关联（严禁数据初始化静态预埋答案）"
     properties:
       - name: defect_rate_delta
         type: float
@@ -171,3 +171,42 @@ relations:
     to_object: FailureMode
     description: "维修派工单对应的目标排查故障模式"
     properties: []
+
+  - name: MOUNTED_ON
+    from_object: FixtureSlot
+    to_object: Machine
+    description: "测试治具槽位安装于指定测试设备"
+    properties:
+      - name: slot_no
+        type: integer
+        description: "槽位序号（1-8）"
+    mapping:
+      source_table: "gold.dim_fixture_slot"
+      from_column: "fixture_id"
+      to_column: "machine_id"
+      property_columns:
+        slot_no: "slot_no"
+
+  - name: EQUIPPED_WITH
+    from_object: Machine
+    to_object: PlacementHead
+    description: "贴片机装配的吸嘴与供料头组件"
+    properties:
+      - name: head_seq
+        type: integer
+        description: "贴片头序号（1-4）"
+    mapping:
+      source_table: "gold.dim_placement_head"
+      from_column: "machine_id"
+      to_column: "head_id"
+      property_columns:
+        head_seq: "head_seq"
+
+  - name: BUILT_FOR_ORDER
+    from_object: UnitSN
+    to_object: WorkOrder
+    description: "高风险或受控单板/整机 SN 归属于指定生产工单"
+    properties:
+      - name: panel_cavity
+        type: integer
+        description: "SMT 四连拼板穴位号（1-4）"

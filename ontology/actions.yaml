@@ -1,5 +1,5 @@
-version: "0.3"
-description: "受控动力学动作契约（Phase 3 启用两阶段写回：Agent 起草提案 -> 人类确认 -> PostgreSQL & Neo4j 原子写回）"
+version: "2.0"
+description: "声明式受控动力学动作契约（支持前置条件校验、两阶段人工审批、PG+Neo4j 原子双写与补偿回滚）"
 
 actions:
   - name: create_maintenance_ticket
@@ -7,7 +7,15 @@ actions:
     phase: "v0.3"
     target_object: Machine
     requires_human_confirmation: true
-    description: "基于设备报警与根因诊断结果，生成结构化维修派工单草案，经工程师确认后写入业务库。"
+    rollback_supported: true
+    description: "基于设备报警与根因诊断结果，生成结构化维修派工单草案，经工程师确认后写入业务库与图谱。"
+    preconditions:
+      - "目标设备必须存在于 gold.dim_machine"
+      - "报警码与故障模式必须通过本体主数据校验"
+      - "同一设备同一报警不可存在重复待审提案"
+    side_effects:
+      - "PG: INSERT gold.ops_maintenance_tickets (status='OPEN')"
+      - "Neo4j: MERGE (:MaintenanceTicket)-[:FOR_MACHINE]->(:Machine) & [:TARGETS_FAILURE]->(:FailureMode)"
     parameters:
       - name: machine_id
         type: string
@@ -31,7 +39,14 @@ actions:
     phase: "v0.3"
     target_object: MaterialLot
     requires_human_confirmation: true
-    description: "将疑似导致良率暴跌或不良聚集的来料批次标记为 QUARANTINE，并列出需拦截的在制工单。"
+    rollback_supported: true
+    description: "将经 4M1E 统计学证实导致良率暴跌的来料批次标记为 QUARANTINE，并记录波及工单与动态归因边。"
+    preconditions:
+      - "目标批次必须存在于 gold.dim_material_lot 且当前非 QUARANTINE 状态"
+      - "隔离前应经 4M1E 归因排除测试治具误杀陷阱"
+    side_effects:
+      - "PG: UPDATE gold.dim_material_lot SET iqc_status='QUARANTINE' & INSERT gold.ops_lot_quarantines"
+      - "Neo4j: SET MaterialLot.iqc_status='QUARANTINE' & MERGE [:SUSPECTED_CAUSE_OF {status:'CONFIRMED'}]"
     parameters:
       - name: lot_id
         type: string
@@ -41,4 +56,87 @@ actions:
         required: true
       - name: impacted_work_order_ids
         type: list[string]
+        required: true
+
+  - name: hold_unit_sns
+    display_name: "单机 SN 级精准质量拦截 (Hold)"
+    phase: "v2.0"
+    target_object: UnitSN
+    requires_human_confirmation: true
+    rollback_supported: true
+    description: "按 4M1E 归因结果精准锁定受波及的单机 SN 清单（支持按批次/治具/工单+穴位自动圈选或显式传入 SN 列表），避免整张工单误杀停产。"
+    preconditions:
+      - "必须至少匹配到 1 台有效 gold.dim_unit_sn 单机记录"
+      - "写入前完整快照原 quality_status 与 current_stage 以支持无损回滚"
+    side_effects:
+      - "PG: UPDATE gold.dim_unit_sn SET quality_status='HOLD', current_stage='HOLD_QUARANTINE' & INSERT gold.ops_sn_holds"
+      - "Neo4j: 记录受控 SN Hold 审计汇总属性至对应 WorkOrder/MaterialLot/FixtureSlot"
+    parameters:
+      - name: reason
+        type: string
+        required: true
+      - name: unit_sns
+        type: list[string]
+        required: false
+      - name: scope_lot_id
+        type: string
+        required: false
+      - name: scope_fixture_id
+        type: string
+        required: false
+      - name: scope_work_order_id
+        type: string
+        required: false
+      - name: scope_cavity
+        type: integer
+        required: false
+
+  - name: disable_test_fixture
+    display_name: "锁定下线异常测试治具槽位"
+    phase: "v2.0"
+    target_object: FixtureSlot
+    requires_human_confirmation: true
+    rollback_supported: true
+    description: "当 4M1E 识别出测试治具探针磨损/误报杀手（如 FIX-FCT01-S3）时，立即将该槽位状态锁定为 LOCKED 下线检修，保留其余槽位续跑而不误杀来料。"
+    preconditions:
+      - "目标治具必须存在于 gold.dim_fixture_slot 且当前非 LOCKED 状态"
+    side_effects:
+      - "PG: UPDATE gold.dim_fixture_slot SET status='LOCKED' & INSERT gold.ops_fixture_locks"
+      - "Neo4j: SET FixtureSlot.status='LOCKED'"
+    parameters:
+      - name: fixture_id
+        type: string
+        required: true
+      - name: reason
+        type: string
+        required: true
+
+  - name: activate_second_source
+    display_name: "按 ECN 激活二供替代料切料"
+    phase: "v2.0"
+    target_object: Part
+    requires_human_confirmation: true
+    rollback_supported: true
+    description: "核验工程变更单（ECN）已获 APPROVED 认证且二供备料批次 IQC 为 PASS 后，下发受控二供切料执行单。"
+    preconditions:
+      - "primary_part_id 与 alt_part_id 在 gold.dim_part_substitute 中存在 APPROVED 状态且匹配 ecn_no"
+      - "standby_lot_id 在 gold.dim_material_lot 中存在且 iqc_status='PASS'"
+    side_effects:
+      - "PG: INSERT gold.ops_ecn_switches (status='ACTIVE')"
+      - "Neo4j: SET (alt)-[r:SUBSTITUTE_FOR]->(pri) r.active_on_line=true, r.active_standby_lot=$standby_lot_id"
+    parameters:
+      - name: primary_part_id
+        type: string
+        required: true
+      - name: alt_part_id
+        type: string
+        required: true
+      - name: standby_lot_id
+        type: string
+        required: true
+      - name: ecn_no
+        type: string
+        required: true
+      - name: reason
+        type: string
         required: true

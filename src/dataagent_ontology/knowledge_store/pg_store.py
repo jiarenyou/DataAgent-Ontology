@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import ast
 import json
+import math
+import operator
 import re
+from datetime import date, timedelta
 from typing import Any
 
 import psycopg
@@ -60,6 +64,40 @@ def validate_readonly_select_sql(sql: str) -> str:
         if fn.sql_name().lower() in _FORBIDDEN_PG_FUNCS:
             raise ValueError(f"Forbidden PostgreSQL function detected: {fn.sql_name()}")
     return tree.sql(dialect="postgres")
+
+
+_SAFE_ARITH_OPS: dict[type[ast.operator], Any] = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+}
+
+
+def eval_derived_metric_expression(expr: str, variables: dict[str, float]) -> float:
+    """Safely evaluate an arithmetic derived-metric expression via Python AST (no eval)."""
+    tree = ast.parse(expr, mode="eval")
+
+    def _visit(node: ast.AST) -> float:
+        if isinstance(node, ast.Expression):
+            return _visit(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+            return float(node.value)
+        if isinstance(node, ast.Name):
+            if node.id not in variables:
+                raise ValueError(f"Unknown variable '{node.id}' in derived_expression '{expr}'")
+            return float(variables[node.id])
+        if isinstance(node, ast.BinOp) and type(node.op) in _SAFE_ARITH_OPS:
+            left = _visit(node.left)
+            right = _visit(node.right)
+            if isinstance(node.op, ast.Div) and right == 0.0:
+                return 0.0
+            return float(_SAFE_ARITH_OPS[type(node.op)](left, right))
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+            return -_visit(node.operand)
+        raise ValueError(f"Unsupported expression node '{type(node).__name__}' in '{expr}'")
+
+    return round(_visit(tree), 4)
 
 
 def _serialize_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -234,14 +272,29 @@ class PostgresKnowledgeStore:
         date_from: str | None = None,
         date_to: str | None = None,
         limit: int = 50,
+        compare_baseline: bool = False,
+        baseline_days: int = 7,
     ) -> dict[str, Any]:
-        """Compile and run a YAML-governed metric SQL query with sqlglot AST verification."""
+        """Compile and run a YAML-governed metric SQL query with sqlglot AST verification.
+
+        Supports both atomic SQL metrics and cross-stage derived metrics (e.g. RTY = SMT_FPY * FATP_FPY),
+        plus optional preceding-window baseline comparison with Z-score anomaly detection.
+        """
         if metric_name not in self.ontology.metrics:
             return {
                 "error": f"Unknown metric '{metric_name}'. Allowed metrics: {list(self.ontology.metrics)}"
             }
 
         mdef = self.ontology.metrics[metric_name]
+        if mdef.metric_type == "derived":
+            return self._query_derived_metric(
+                mdef=mdef,
+                filters=filters,
+                date_from=date_from,
+                date_to=date_to,
+                compare_baseline=compare_baseline,
+                baseline_days=baseline_days,
+            )
         allowed_dims = set(mdef.allowed_dimensions)
         group_cols = group_by or []
 
@@ -314,15 +367,158 @@ class PostgresKnowledgeStore:
                 cur.execute(sql, params)
                 rows = _serialize_rows(cur.fetchall())
 
-        return {
+        result = {
             "metric": metric_name,
             "display_name": mdef.display_name,
+            "metric_type": mdef.metric_type,
             "unit": mdef.unit,
             "mandatory_filters_applied": mdef.mandatory_filters,
             "pitfall_note": mdef.pitfall_note,
             "entity_resolution_notes": resolved_notes,
             "compiled_sql": sql,
             "rows": rows,
+        }
+        if compare_baseline and not group_cols and rows and rows[0].get(metric_name) is not None:
+            result["baseline_comparison"] = self._compute_baseline_comparison(
+                metric_name=metric_name,
+                target_value=float(rows[0][metric_name]),
+                unit=mdef.unit,
+                filters=filters,
+                date_from=date_from,
+                date_to=date_to,
+                baseline_days=baseline_days,
+            )
+        return result
+
+    def _query_derived_metric(
+        self,
+        mdef: Any,
+        filters: dict[str, Any] | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        compare_baseline: bool = False,
+        baseline_days: int = 7,
+    ) -> dict[str, Any]:
+        """Evaluate a derived composite metric (e.g. RTY = SMT_FPY * FATP_FPY) from governed components."""
+        component_values: dict[str, float] = {}
+        component_details: list[dict[str, Any]] = []
+        base_filters = dict(filters or {})
+
+        for comp in mdef.component_metrics:
+            alias = comp["alias"]
+            comp_name = comp["metric_name"]
+            merged_filters = dict(base_filters)
+            merged_filters.update(comp.get("extra_filters") or {})
+            sub_res = self.query_metric(
+                metric_name=comp_name,
+                filters=merged_filters,
+                date_from=date_from,
+                date_to=date_to,
+            )
+            if "error" in sub_res:
+                return {"error": f"Component '{alias}' ({comp_name}) failed: {sub_res['error']}"}
+            rows = sub_res.get("rows") or []
+            val = float(rows[0][comp_name]) if (rows and rows[0].get(comp_name) is not None) else 0.0
+            component_values[alias] = val
+            component_details.append(
+                {
+                    "alias": alias,
+                    "metric_name": comp_name,
+                    "filters": merged_filters,
+                    "value": val,
+                }
+            )
+
+        derived_val = eval_derived_metric_expression(mdef.derived_expression, component_values)
+        res: dict[str, Any] = {
+            "metric": mdef.name,
+            "display_name": mdef.display_name,
+            "metric_type": "derived",
+            "derived_expression": mdef.derived_expression,
+            "unit": mdef.unit,
+            "mandatory_filters_applied": mdef.mandatory_filters,
+            "pitfall_note": mdef.pitfall_note,
+            "components": component_details,
+            "rows": [{mdef.name: derived_val, **component_values}],
+        }
+        if compare_baseline and date_from:
+            anchor = date.fromisoformat(date_from)
+            b_to = (anchor - timedelta(days=1)).isoformat()
+            b_from = (anchor - timedelta(days=max(baseline_days, 1))).isoformat()
+            base_res = self._query_derived_metric(
+                mdef=mdef,
+                filters=filters,
+                date_from=b_from,
+                date_to=b_to,
+                compare_baseline=False,
+            )
+            b_rows = base_res.get("rows") or []
+            if b_rows and b_rows[0].get(mdef.name) is not None:
+                b_val = float(b_rows[0][mdef.name])
+                delta = round(derived_val - b_val, 4)
+                res["baseline_comparison"] = {
+                    "baseline_window": f"{b_from} .. {b_to}",
+                    "baseline_value": b_val,
+                    "target_value": derived_val,
+                    "delta": delta,
+                    "delta_pct": round((delta / b_val) * 100.0, 2) if b_val else 0.0,
+                    "is_anomalous_drop": delta <= -0.03,
+                }
+        return res
+
+    def _compute_baseline_comparison(
+        self,
+        metric_name: str,
+        target_value: float,
+        unit: str,
+        filters: dict[str, Any] | None,
+        date_from: str | None,
+        date_to: str | None,
+        baseline_days: int = 7,
+    ) -> dict[str, Any]:
+        """Compare target window against preceding N-day daily distribution (mean, std, Z-score)."""
+        anchor_str = date_from or date_to
+        if not anchor_str or not _ISO_DATE_RE.match(anchor_str):
+            return {"note": "Provide date_from (YYYY-MM-DD) to compute preceding baseline window."}
+
+        anchor = date.fromisoformat(anchor_str)
+        b_to = (anchor - timedelta(days=1)).isoformat()
+        b_from = (anchor - timedelta(days=max(baseline_days, 1))).isoformat()
+        daily_res = self.query_metric(
+            metric_name=metric_name,
+            group_by=["prod_date"],
+            filters=filters,
+            date_from=b_from,
+            date_to=b_to,
+            compare_baseline=False,
+        )
+        vals = [
+            float(r[metric_name])
+            for r in (daily_res.get("rows") or [])
+            if r.get(metric_name) is not None
+        ]
+        if not vals:
+            return {
+                "baseline_window": f"{b_from} .. {b_to}",
+                "sample_days": 0,
+                "note": "No preceding baseline samples available.",
+            }
+        mean_val = sum(vals) / len(vals)
+        variance = sum((v - mean_val) ** 2 for v in vals) / max(len(vals), 1)
+        std_val = math.sqrt(variance)
+        delta = target_value - mean_val
+        z_score = (delta / std_val) if std_val > 1e-6 else (0.0 if abs(delta) < 1e-6 else (-10.0 if delta < 0 else 10.0))
+        is_drop = (z_score <= -2.0) or (unit == "ratio" and delta <= -0.03)
+        return {
+            "baseline_window": f"{b_from} .. {b_to}",
+            "sample_days": len(vals),
+            "baseline_mean": round(mean_val, 4),
+            "baseline_std": round(std_val, 4),
+            "target_value": round(target_value, 4),
+            "delta": round(delta, 4),
+            "delta_pct": round((delta / mean_val) * 100.0, 2) if mean_val else 0.0,
+            "z_score": round(z_score, 2),
+            "is_anomalous_drop": is_drop,
         }
 
     def get_lot_yield_comparison(self, part_id: str) -> list[dict[str, Any]]:

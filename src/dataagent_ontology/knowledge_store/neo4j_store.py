@@ -450,6 +450,9 @@ class Neo4jKnowledgeStore:
             "work_order_id",
             "doc_id",
             "ticket_id",
+            "fixture_id",
+            "head_id",
+            "unit_sn",
         )
         name_fields = (
             "line_name",
@@ -460,6 +463,8 @@ class Neo4jKnowledgeStore:
             "title",
             "supplier_name",
             "product_part_id",
+            "fixture_name",
+            "nozzle_model",
             "priority",
             "name",
         )

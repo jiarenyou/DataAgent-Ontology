@@ -105,7 +105,8 @@
 | **Phase 1 (`v0.1`)**<br>骨架与结构化本体闭环 | 跑通 Docker 双库、奖牌数仓、7 对象本体图谱、受控指标与批次/BOM 追溯 | 1. `docker-compose.yml` 一键启停 PG + Neo4j<br>2. 手机产线仿真数据（含编码冲突/试产口径/异常批次暗坑）+ `Bronze→Silver→Gold` + Neo4j 双写<br>3. CLI 问数助手 + **10–12 题评测对比**（裸表 Text2SQL vs Ontology Agent） |
 | **Phase 2 (`v0.2`)**<br>非结构化 SOP + 混合 GraphRAG | 打通结构化台账与非结构化维修手册 | 1. 新增 20 份手机产线设备维修 SOP 文档<br>2. `pgvector` 向量索引 + 轻量实体抽取挂载到 Neo4j `FailureMode`<br>3. 实现“2–3 跳图遍历 + 向量检索”RRF 混合召回<br>4. 评测集扩至 **20 道多跳题**（纯 Vector RAG vs GraphRAG+Ontology） |
 | **Phase 3 (`v0.3`)**<br>MCP 标准化 + Action 写回闭环 | 从“只读问答”升级为“可执行业务本体” | 1. `semantic_mcp` 升级为标准 MCP Server（可直连外部客户端）<br>2. 受控 Action：`create_maintenance_ticket`、`quarantine_material_lot`（冻结问题批次），带人工确认与 PG 写回<br>3. `audit.interaction_trace` 日志闭环，支持人类纠偏反哺本体 |
-| **Phase 4 (`v1.0`)**<br>本体可视化工作台与扩展 | 打造高展示度的作品集前端与新数据源接入 | 1. `apps/api` (FastAPI) + `apps/web` (React)：左侧问数与 Action 确认卡片，右侧实时渲染**命中的本体子图、批次血缘与指标口径卡片**<br>2. 可选扩展：传感器时序异常流或既有 BI 报表反向蒸馏 |
+| **Phase 4 (`v1.0`)**<br>本体可视化工作台与扩展 | 打造高展示度的作品集前端与新数据源接入 | 1. `apps/api` (FastAPI) + `apps/web`：左侧问数与 Action 确认卡片，右侧实时渲染**命中的本体子图、批次血缘与指标口径卡片**<br>2. 可选扩展：传感器时序异常流与 Ontology Studio 可视化建模工坊 |
+| **Phase 5 (`v2.0`)**<br>架构师级动态本体、真实因果与战情决策 | 突破硬编码工具与静态预埋答案天花板，对标 Palantir AIP 工业级范式 | 1. **万级 SN 真实因果底座**：移除 `SUSPECTED_CAUSE_OF` 静态预埋，基于 10,400 单机 SN 与 3 类混淆场景跑精确 Fisher/卡方 4M1E 归因与 9 项 Data Quality 契约门禁<br>2. **混合 OSDK + 衍生指标 + What-If**：动态 Object Set SQL/Cypher 编译器、跨工段衍生 `RTY` 与 7 天基线 Z-Score、3 方案成本/交期/齐套沙盘与 5 类可回滚 Action v2<br>3. **有状态 SPC + 双模战情 Agent + 三路 GraphRAG**：CPK/Nelson 软漂移检测、6 阶段主动战情状态机 + Fact Verifier、PG 词法 + pgvector + 动态图扩展、35 题 EDD v2.0 与「战情指挥舱」第三工作空间 |
 
 ---
 

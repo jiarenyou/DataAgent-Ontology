@@ -1,0 +1,115 @@
+version: "2.0"
+description: "一等公民本体计算函数契约（Ontology Functions — 确定性统计归因、数据质量门禁、SN 基因追溯与决策仿真，杜绝大模型臆测统计结果）"
+
+functions:
+  - name: run_4m1e_commonality
+    display_name: "4M1E 单机级统计共性归因分析"
+    category: "CAUSAL_STATISTICS"
+    phase: "v2.0"
+    entrypoint: "dataagent_ontology.functions.commonality_4m1e:run_4m1e_commonality"
+    description: "基于 gold.fact_unit_process_events 万级单机过站事件流，沿 Material(来料批次)、Measurement(测试治具槽位)、Method(拼板穴位)、Machine(贴片吸嘴/供料器)、Man(班次) 维度执行精确 Fisher / 卡方显著性检验，动态定位真正根因并区分真来料异常与治具误杀，同时返回需精准拦截的 SN 清单。"
+    target_objects: ["UnitSN", "MaterialLot", "FixtureSlot", "PlacementHead", "Machine", "WorkOrder"]
+    parameters:
+      - name: line_id
+        type: string
+        required: false
+        description: "产线编码（如 FATP-L01 或 SMT-L01）"
+      - name: work_order_id
+        type: string
+        required: false
+        description: "生产工单号（如 WO-202611-108）"
+      - name: station_type
+        type: string
+        required: false
+        enum: ["FCT", "AOI", "REFLOW", "MOUNTER", "SPI", "DISPENSER"]
+        description: "待归因的检验/工艺工序类型"
+      - name: date_from
+        type: string
+        required: false
+        description: "起始日期 YYYY-MM-DD"
+      - name: date_to
+        type: string
+        required: false
+        description: "截止日期 YYYY-MM-DD"
+      - name: shift
+        type: string
+        required: false
+        enum: ["DAY", "NIGHT"]
+        description: "班次过滤"
+      - name: defect_code
+        type: string
+        required: false
+        description: "特定不良代码过滤（如 FCT_OVERCURRENT、BGA_COLD_SOLDER）"
+    returns_summary: "按统计显著性 p-value 与风险提升倍数排序的 4M1E 嫌疑因子清单、防误杀判定结论（MATERIAL_KILLER / FIXTURE_KILLER / CAVITY_PROCESS_KILLER / INCONCLUSIVE）、以及精确受影响 SN 列表。"
+
+  - name: check_data_quality_contracts
+    display_name: "数仓数据质量契约门禁校验"
+    category: "DATA_GOVERNANCE"
+    phase: "v2.0"
+    entrypoint: "dataagent_ontology.data_pipeline.data_quality:run_data_quality_checks"
+    description: "在指标计算或 4M1E 因果归因前，自动核验 Gold 层核心表的数据完整性、SN 血缘孤儿率、主数据消歧覆盖率及非法空值率，输出 PASS / WARN / FAIL 门禁报告，阻断垃圾数据误导 AI 决策。"
+    target_objects: ["UnitSN", "WorkOrder", "MaterialLot", "FixtureSlot"]
+    parameters:
+      - name: scope
+        type: string
+        required: false
+        enum: ["all", "unit_sn", "metrics", "lineage"]
+        description: "校验范围，默认 all"
+    returns_summary: "总体门禁状态（PASS/WARN/FAIL）、逐条契约规则实测值与阈值对比及风险提示。"
+
+  - name: trace_unit_sn_genealogy
+    display_name: "单机 SN 全生命周期过站基因追溯"
+    category: "TRACEABILITY"
+    phase: "v2.0"
+    entrypoint: "dataagent_ontology.functions.commonality_4m1e:trace_unit_sn_genealogy"
+    description: "按单个 unit_sn 或 panel_id 穿透查询其从 SMT（拼板穴位、贴片吸嘴、供料器、来料批次、回流焊炉温）到 FATP（点胶、FCT 测试治具槽位、实测静态电流、过站判定）的全链路时态过站记录。"
+    target_objects: ["UnitSN", "WorkOrder", "MaterialLot", "FixtureSlot", "PlacementHead"]
+    parameters:
+      - name: unit_sn
+        type: string
+        required: false
+        description: "单机/主板序列号，如 SN-261126-00012"
+      - name: panel_id
+        type: string
+        required: false
+        description: "SMT 四连拼板号，如 PNL-261123-0010"
+      - name: limit
+        type: integer
+        required: false
+        description: "返回过站明细条数上限，默认 40"
+    returns_summary: "单机主档属性、完整时态过站事件序列与关联同拼板/同治具参考信息。"
+
+  - name: simulate_mitigation_scenarios
+    display_name: "What-If 多方案运营决策沙盘仿真"
+    category: "DECISION_SIMULATION"
+    phase: "v2.0"
+    entrypoint: "dataagent_ontology.functions.whatif_simulator:simulate_mitigation_scenarios"
+    description: "在正式执行受控 Action 写回前，结合实时 BOM 齐套备料、在制工单交期优先级、产线节拍与质量逃逸风险，量化对比 3 套止损围堵方案的综合成本、停机时长与风险评分，给出最优推荐方案。"
+    target_objects: ["MaterialLot", "FixtureSlot", "Machine", "WorkOrder", "Part", "UnitSN"]
+    parameters:
+      - name: scenario_type
+        type: string
+        required: true
+        enum: ["MATERIAL_KILLER", "FIXTURE_KILLER", "CAVITY_PROCESS_KILLER"]
+        description: "归因场景类型（来自 4M1E 判定结果）"
+      - name: lot_id
+        type: string
+        required: false
+        description: "异常来料批次号（MATERIAL_KILLER 适用）"
+      - name: fixture_id
+        type: string
+        required: false
+        description: "异常测试治具槽位号（FIXTURE_KILLER 适用）"
+      - name: machine_id
+        type: string
+        required: false
+        description: "异常工艺设备 ID（CAVITY_PROCESS_KILLER 适用）"
+      - name: work_order_id
+        type: string
+        required: false
+        description: "可选工单号过滤"
+      - name: panel_cavity
+        type: integer
+        required: false
+        description: "异常拼板穴位号（默认 2）"
+    returns_summary: "3 套候选围堵方案的量化对比矩阵（成本分解、交期延误、二供齐套率、质量逃逸风险评分、SOP 合规性）及最优方案建议。"

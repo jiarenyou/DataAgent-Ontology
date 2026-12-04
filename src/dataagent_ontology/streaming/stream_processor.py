@@ -15,6 +15,7 @@ from psycopg.rows import dict_row
 
 from dataagent_ontology.config import Settings
 from dataagent_ontology.streaming.iot_producer import ensure_kafka_topics, publish_telemetry
+from dataagent_ontology.streaming.spc_engine import evaluate_spc_window
 
 STREAMING_TABLES_DDL = """
 CREATE SCHEMA IF NOT EXISTS bronze;
@@ -63,6 +64,21 @@ CREATE TABLE IF NOT EXISTS gold.fact_realtime_alerts (
     source_doc_id   TEXT,
     status          TEXT NOT NULL DEFAULT 'ACTIVE',
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS gold.fact_spc_events (
+    spc_event_id    TEXT PRIMARY KEY,
+    detected_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    machine_id      TEXT NOT NULL,
+    line_id         TEXT NOT NULL,
+    param_name      TEXT NOT NULL,
+    sample_count    INTEGER NOT NULL,
+    mean_val        DOUBLE PRECISION NOT NULL,
+    std_val         DOUBLE PRECISION NOT NULL,
+    cpk             DOUBLE PRECISION,
+    spc_status      TEXT NOT NULL,
+    violated_rules  JSONB NOT NULL,
+    triggered_case  BOOLEAN NOT NULL DEFAULT FALSE
 );
 """
 
@@ -131,12 +147,20 @@ def process_kafka_telemetry(
         consumer.close()
 
     if not records:
-        return {"consumed_count": 0, "windows_upserted": 0, "alerts_triggered": 0, "alerts": []}
+        return {
+            "consumed_count": 0,
+            "windows_upserted": 0,
+            "alerts_triggered": 0,
+            "alerts": [],
+            "spc_drift_triggers": [],
+        }
 
     alerts_out: list[dict[str, Any]] = []
+    spc_triggers_out: list[dict[str, Any]] = []
     window_buckets: dict[tuple[datetime, str, str], dict[str, Any]] = defaultdict(
         lambda: {"vals": [], "breaches": 0, "unit": ""}
     )
+    series_by_sensor: dict[tuple[str, str, str], list[float]] = defaultdict(list)
     latest_machine_state: dict[str, dict[str, Any]] = {}
 
     with psycopg.connect(settings.postgres_dsn, autocommit=False) as conn:
@@ -171,6 +195,7 @@ def process_kafka_telemetry(
                 b["unit"] = unit
                 if breached:
                     b["breaches"] += 1
+                series_by_sensor[(mid, lid, pname)].append(pval)
 
                 # Track latest live reading per machine for Neo4j Digital Twin update
                 prev = latest_machine_state.get(mid, {"breached": False, "readings": {}})
@@ -252,6 +277,46 @@ def process_kafka_telemetry(
                         b["breaches"],
                     ),
                 )
+
+            # Evaluate stateful SPC (CPK + Nelson Rules 1-3) per sensor series
+            for (mid, lid, pname), series_vals in series_by_sensor.items():
+                rule = rules.get((mid, pname))
+                if not rule or len(series_vals) < 4:
+                    continue
+                usl = float(rule["alarm_high"]) if rule.get("alarm_high") is not None else None
+                lsl = float(rule["alarm_low"]) if rule.get("alarm_low") is not None else None
+                spc = evaluate_spc_window(series_vals, usl=usl, lsl=lsl)
+                if spc.get("should_trigger_warroom"):
+                    spc_event_id = f"SPC-{uuid.uuid4().hex[:8].upper()}"
+                    cur.execute(
+                        """
+                        INSERT INTO gold.fact_spc_events
+                            (spc_event_id, machine_id, line_id, param_name, sample_count,
+                             mean_val, std_val, cpk, spc_status, violated_rules, triggered_case)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, TRUE)
+                        """,
+                        (
+                            spc_event_id,
+                            mid,
+                            lid,
+                            pname,
+                            spc["sample_count"],
+                            spc["mean"],
+                            spc["std"],
+                            spc["cpk"],
+                            spc["spc_status"],
+                            json.dumps(spc["violated_rules"], ensure_ascii=False),
+                        ),
+                    )
+                    spc_triggers_out.append(
+                        {
+                            "spc_event_id": spc_event_id,
+                            "machine_id": mid,
+                            "line_id": lid,
+                            "param_name": pname,
+                            **spc,
+                        }
+                    )
         conn.commit()
 
     # Publish triggered alerts to Kafka topic `factory.alerts`
@@ -305,6 +370,7 @@ def process_kafka_telemetry(
         "alerts_topic": settings.kafka_alerts_topic,
         "neo4j_machines_updated": sorted(latest_machine_state.keys()),
         "alerts": alerts_out[:10],
+        "spc_drift_triggers": spc_triggers_out,
     }
 
 

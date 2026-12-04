@@ -1,5 +1,5 @@
-version: "0.1"
-description: "智能手机制造受控指标语义定义（强制注入口径约束，禁止 Agent 直接拼接裸表 SQL）"
+version: "2.0"
+description: "智能手机制造受控指标语义定义（强制注入口径约束，支持跨工序复合衍生指标 RTY 与时间窗基线环比）"
 
 metrics:
   - name: first_pass_yield
@@ -67,3 +67,28 @@ metrics:
       - machine_type
       - alarm_code
     pitfall_note: "统计停机损失时必须过滤掉 PLANNED_PM 与 PLANNED_CHANGEOVER。"
+
+  - name: rolled_throughput_yield
+    display_name: "端到端滚动直通率 (RTY)"
+    unit: "ratio"
+    metric_type: "derived"
+    description: "智能手机跨工段端到端滚动直通率：SMT 贴片一次良率 × FATP 整机组装一次良率，用于衡量从主板贴片到整机出货的真实无返工直通水平。"
+    source_table: "gold.fact_production_daily"
+    sql_expression: "ROUND((SUM(first_pass_qty)::numeric / NULLIF(SUM(input_qty), 0)), 4)"
+    derived_expression: "smt_fpy * fatp_fpy"
+    component_metrics:
+      - alias: "smt_fpy"
+        metric_name: "first_pass_yield"
+        extra_filters:
+          line_id: "SMT-L01"
+      - alias: "fatp_fpy"
+        metric_name: "first_pass_yield"
+        extra_filters:
+          line_id: "FATP-L01"
+    mandatory_filters:
+      - "order_type = 'MP'"
+      - "is_rework = FALSE"
+    allowed_dimensions:
+      - prod_date
+      - shift
+    pitfall_note: "严禁直接把 SMT 与 FATP 的分子分母简单相加求平均，跨工序直通率必须按各工段受控 MP 良率连乘计算（RTY = SMT_FPY × FATP_FPY）。"

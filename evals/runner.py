@@ -21,6 +21,7 @@ from dataagent_ontology.ontology_loader import load_ontology
 
 PHASE1_BENCHMARK_PATH = PROJECT_ROOT / "evals" / "phase1_benchmark.yaml"
 PHASE2_BENCHMARK_PATH = PROJECT_ROOT / "evals" / "phase2_benchmark.yaml"
+V2_BENCHMARK_PATH = PROJECT_ROOT / "evals" / "v2_benchmark.yaml"
 RESULTS_DIR = PROJECT_ROOT / "evals" / "results"
 
 _NUM_RE = re.compile(r"-?\d+(?:\.\d+)?%?")
@@ -46,8 +47,11 @@ def _grade_answer(
     expected_value: float | None,
     tolerance: float,
     unit: str | None,
+    tool_calls: list[dict[str, Any]] | None = None,
+    required_tools: list[str] | None = None,
+    forbidden_tools: list[str] | None = None,
 ) -> tuple[bool, list[str]]:
-    """Objective, deterministic grading (no LLM-as-judge variance)."""
+    """Objective, deterministic grading covering keywords, metric tolerance, and v2.0 tool trajectory."""
     failures: list[str] = []
     upper_ans = answer.upper()
 
@@ -69,6 +73,15 @@ def _grade_answer(
             expected_disp = f"{expected_value:.2%}" if unit == "ratio" else f"{expected_value}"
             failures.append(f"metric_mismatch(expected={expected_disp})")
 
+    if tool_calls is not None:
+        called_names = {str(tc.get("tool", "")) for tc in tool_calls}
+        for req_t in required_tools or []:
+            if req_t not in called_names:
+                failures.append(f"missing_tool:{req_t}")
+        for forb_t in forbidden_tools or []:
+            if forb_t in called_names:
+                failures.append(f"forbidden_tool_called:{forb_t}")
+
     return len(failures) == 0, failures
 
 
@@ -86,7 +99,11 @@ def run_evaluation(settings: Settings, phase: int = 2, limit: int | None = None)
             BaselineVectorRAGAgent(settings, pg_store, rag_store) if rag_store is not None else None
         )
 
-        bench_path = PHASE2_BENCHMARK_PATH if phase >= 2 else PHASE1_BENCHMARK_PATH
+        bench_path = (
+            V2_BENCHMARK_PATH
+            if phase >= 3
+            else (PHASE2_BENCHMARK_PATH if phase == 2 else PHASE1_BENCHMARK_PATH)
+        )
         bench = yaml.safe_load(bench_path.read_text(encoding="utf-8"))
         cases = bench["cases"][:limit] if limit else bench["cases"]
         rows: list[dict[str, Any]] = []
@@ -115,7 +132,16 @@ def run_evaluation(settings: Settings, phase: int = 2, limit: int | None = None)
             sql_ok, sql_fail = _grade_answer(sql_resp.answer, req_kw, expected_val, tolerance, unit)
 
             onto_resp = ontology_agent.ask(q, session_id=f"p{phase}-{case['id']}-onto")
-            onto_ok, onto_fail = _grade_answer(onto_resp.answer, req_kw, expected_val, tolerance, unit)
+            onto_ok, onto_fail = _grade_answer(
+                onto_resp.answer,
+                req_kw,
+                expected_val,
+                tolerance,
+                unit,
+                tool_calls=onto_resp.tool_calls if phase >= 3 else None,
+                required_tools=case.get("required_tools"),
+                forbidden_tools=case.get("forbidden_tools"),
+            )
 
             row: dict[str, Any] = {
                 "id": case["id"],

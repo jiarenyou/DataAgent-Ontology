@@ -38,6 +38,27 @@ CREATE TABLE bronze.raw_mes_machine_parts (
     process_step TEXT NOT NULL
 );
 
+DROP TABLE IF EXISTS bronze.raw_mes_fixture_slots CASCADE;
+CREATE TABLE bronze.raw_mes_fixture_slots (
+    fixture_id        TEXT NOT NULL,
+    fixture_name      TEXT NOT NULL,
+    machine_id        TEXT NOT NULL,
+    slot_no           INTEGER NOT NULL,
+    fixture_type      TEXT NOT NULL,
+    probe_cycle_count INTEGER NOT NULL,
+    status            TEXT NOT NULL
+);
+
+DROP TABLE IF EXISTS bronze.raw_mes_placement_heads CASCADE;
+CREATE TABLE bronze.raw_mes_placement_heads (
+    head_id      TEXT NOT NULL,
+    machine_id   TEXT NOT NULL,
+    nozzle_model TEXT NOT NULL,
+    feeder_slot  TEXT NOT NULL,
+    head_seq     INTEGER NOT NULL,
+    status       TEXT NOT NULL
+);
+
 DROP TABLE IF EXISTS bronze.raw_scada_alarm_codes CASCADE;
 CREATE TABLE bronze.raw_scada_alarm_codes (
     alarm_code   TEXT NOT NULL,
@@ -175,6 +196,43 @@ CREATE TABLE bronze.raw_scada_equipment_events (
     operating_hours              DOUBLE PRECISION NOT NULL,
     unplanned_fault_count        INTEGER NOT NULL
 );
+
+DROP TABLE IF EXISTS bronze.raw_mes_unit_sn CASCADE;
+CREATE TABLE bronze.raw_mes_unit_sn (
+    unit_sn          TEXT NOT NULL,
+    work_order_id    TEXT NOT NULL,
+    raw_product_code TEXT NOT NULL,
+    line_id          TEXT NOT NULL,
+    panel_id         TEXT NOT NULL,
+    panel_cavity     INTEGER NOT NULL,
+    pmic_lot_id      TEXT NOT NULL,
+    current_stage    TEXT NOT NULL,
+    quality_status   TEXT NOT NULL
+);
+
+DROP TABLE IF EXISTS bronze.raw_mes_unit_process_events CASCADE;
+CREATE TABLE bronze.raw_mes_unit_process_events (
+    event_id         TEXT NOT NULL,
+    unit_sn          TEXT NOT NULL,
+    work_order_id    TEXT NOT NULL,
+    raw_product_code TEXT NOT NULL,
+    line_id          TEXT NOT NULL,
+    machine_id       TEXT NOT NULL,
+    station_type     TEXT NOT NULL,
+    prod_date        DATE NOT NULL,
+    shift            TEXT NOT NULL,
+    event_time       TIMESTAMP NOT NULL,
+    panel_id         TEXT NOT NULL,
+    panel_cavity     INTEGER NOT NULL,
+    pmic_lot_id      TEXT NOT NULL,
+    nozzle_id        TEXT NOT NULL,
+    feeder_slot      TEXT NOT NULL,
+    fixture_id       TEXT,
+    measured_param   TEXT NOT NULL,
+    measured_value   DOUBLE PRECISION NOT NULL,
+    test_result      TEXT NOT NULL,
+    defect_code      TEXT
+);
 """
 
 SILVER_AND_GOLD_SQL = """
@@ -282,6 +340,16 @@ DROP TABLE IF EXISTS gold.dim_machine CASCADE;
 CREATE TABLE gold.dim_machine AS
 SELECT DISTINCT machine_id, machine_name, machine_type, line_id, station_seq, vendor, status
 FROM bronze.raw_mes_machines;
+
+DROP TABLE IF EXISTS gold.dim_fixture_slot CASCADE;
+CREATE TABLE gold.dim_fixture_slot AS
+SELECT DISTINCT fixture_id, fixture_name, machine_id, slot_no, fixture_type, probe_cycle_count, status
+FROM bronze.raw_mes_fixture_slots;
+
+DROP TABLE IF EXISTS gold.dim_placement_head CASCADE;
+CREATE TABLE gold.dim_placement_head AS
+SELECT DISTINCT head_id, machine_id, nozzle_model, feeder_slot, head_seq, status
+FROM bronze.raw_mes_placement_heads;
 
 DROP TABLE IF EXISTS gold.dim_alarm_code CASCADE;
 CREATE TABLE gold.dim_alarm_code AS
@@ -418,6 +486,69 @@ SELECT
     downtime_minutes,
     unplanned_fault_count
 FROM silver.equipment_events_clean;
+
+-- v2.0 Unit/SN Master & Temporal Station Event Layer (10k+ units for 4M1E statistics)
+DROP TABLE IF EXISTS silver.unit_sn_clean CASCADE;
+CREATE TABLE silver.unit_sn_clean AS
+SELECT DISTINCT
+    u.unit_sn,
+    u.work_order_id,
+    COALESCE(m.golden_part_id, u.raw_product_code) AS product_part_id,
+    u.line_id,
+    u.panel_id,
+    u.panel_cavity,
+    u.pmic_lot_id,
+    u.current_stage,
+    u.quality_status
+FROM bronze.raw_mes_unit_sn u
+LEFT JOIN silver.part_code_mapping m
+  ON UPPER(TRIM(u.raw_product_code)) = m.raw_code;
+
+DROP TABLE IF EXISTS gold.dim_unit_sn CASCADE;
+CREATE TABLE gold.dim_unit_sn AS
+SELECT * FROM silver.unit_sn_clean;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_dim_unit_sn_pk ON gold.dim_unit_sn (unit_sn);
+CREATE INDEX IF NOT EXISTS idx_dim_unit_sn_wo ON gold.dim_unit_sn (work_order_id);
+CREATE INDEX IF NOT EXISTS idx_dim_unit_sn_lot ON gold.dim_unit_sn (pmic_lot_id);
+CREATE INDEX IF NOT EXISTS idx_dim_unit_sn_panel ON gold.dim_unit_sn (panel_id);
+
+DROP TABLE IF EXISTS silver.unit_process_events_clean CASCADE;
+CREATE TABLE silver.unit_process_events_clean AS
+SELECT DISTINCT
+    e.event_id,
+    e.unit_sn,
+    e.work_order_id,
+    COALESCE(m.golden_part_id, e.raw_product_code) AS product_part_id,
+    e.line_id,
+    e.machine_id,
+    e.station_type,
+    e.prod_date,
+    e.shift,
+    e.event_time,
+    e.panel_id,
+    e.panel_cavity,
+    e.pmic_lot_id,
+    e.nozzle_id,
+    e.feeder_slot,
+    e.fixture_id,
+    e.measured_param,
+    e.measured_value,
+    e.test_result,
+    e.defect_code
+FROM bronze.raw_mes_unit_process_events e
+LEFT JOIN silver.part_code_mapping m
+  ON UPPER(TRIM(e.raw_product_code)) = m.raw_code;
+
+DROP TABLE IF EXISTS gold.fact_unit_process_events CASCADE;
+CREATE TABLE gold.fact_unit_process_events AS
+SELECT * FROM silver.unit_process_events_clean;
+
+CREATE INDEX IF NOT EXISTS idx_fact_unit_evt_sn ON gold.fact_unit_process_events (unit_sn);
+CREATE INDEX IF NOT EXISTS idx_fact_unit_evt_slice ON gold.fact_unit_process_events (line_id, station_type, prod_date, shift);
+CREATE INDEX IF NOT EXISTS idx_fact_unit_evt_wo ON gold.fact_unit_process_events (work_order_id, station_type);
+CREATE INDEX IF NOT EXISTS idx_fact_unit_evt_fixture ON gold.fact_unit_process_events (fixture_id);
+CREATE INDEX IF NOT EXISTS idx_fact_unit_evt_lot ON gold.fact_unit_process_events (pmic_lot_id);
 """
 
 
@@ -431,6 +562,17 @@ def _insert_rows(cur: psycopg.Cursor, table: str, rows: list[dict]) -> None:
     cur.executemany(sql, rows)
 
 
+def _copy_rows(cur: psycopg.Cursor, table: str, rows: list[dict]) -> None:
+    """High-throughput PostgreSQL COPY bulk loader for 10k+ UnitSN / event tables."""
+    if not rows:
+        return
+    cols = list(rows[0].keys())
+    col_sql = ", ".join(cols)
+    with cur.copy(f"COPY {table} ({col_sql}) FROM STDIN") as copy:
+        for row in rows:
+            copy.write_row(tuple(row[c] for c in cols))
+
+
 def run_pg_etl(ds: SyntheticDataset, settings: Settings) -> dict:
     """Load Bronze raw data, run Silver deduplication/Entity Resolution, build Gold tables."""
     with psycopg.connect(settings.postgres_dsn, autocommit=False) as conn:
@@ -440,6 +582,8 @@ def run_pg_etl(ds: SyntheticDataset, settings: Settings) -> dict:
             _insert_rows(cur, "bronze.raw_mes_lines", ds.production_lines)
             _insert_rows(cur, "bronze.raw_mes_machines", ds.machines)
             _insert_rows(cur, "bronze.raw_mes_machine_parts", ds.machine_part_maps)
+            _insert_rows(cur, "bronze.raw_mes_fixture_slots", ds.fixture_slots)
+            _insert_rows(cur, "bronze.raw_mes_placement_heads", ds.placement_heads)
             _insert_rows(cur, "bronze.raw_scada_alarm_codes", ds.alarm_codes)
             _insert_rows(cur, "bronze.raw_qms_failure_modes", ds.failure_modes)
             _insert_rows(cur, "bronze.raw_qms_alarm_failure_map", ds.alarm_failure_maps)
@@ -453,6 +597,8 @@ def run_pg_etl(ds: SyntheticDataset, settings: Settings) -> dict:
             _insert_rows(cur, "bronze.raw_mes_lot_consumption", ds.raw_lot_consumption)
             _insert_rows(cur, "bronze.raw_mes_production_logs", ds.raw_production_logs)
             _insert_rows(cur, "bronze.raw_scada_equipment_events", ds.raw_equipment_events)
+            _copy_rows(cur, "bronze.raw_mes_unit_sn", ds.raw_unit_sns)
+            _copy_rows(cur, "bronze.raw_mes_unit_process_events", ds.raw_unit_process_events)
 
             cur.execute(SILVER_AND_GOLD_SQL)
 
@@ -471,6 +617,14 @@ def run_pg_etl(ds: SyntheticDataset, settings: Settings) -> dict:
             stats["bronze_equipment_events"] = cur.fetchone()[0]
             cur.execute("SELECT COUNT(*) FROM silver.equipment_events_clean")
             stats["silver_equipment_events"] = cur.fetchone()[0]
+            cur.execute("SELECT COUNT(*) FROM gold.dim_unit_sn")
+            stats["gold_unit_sns"] = cur.fetchone()[0]
+            cur.execute("SELECT COUNT(*) FROM gold.fact_unit_process_events")
+            stats["gold_unit_process_events"] = cur.fetchone()[0]
+            cur.execute("SELECT COUNT(*) FROM gold.dim_fixture_slot")
+            stats["gold_fixture_slots"] = cur.fetchone()[0]
+            cur.execute("SELECT COUNT(*) FROM gold.dim_placement_head")
+            stats["gold_placement_heads"] = cur.fetchone()[0]
 
             # Metric pitfall proof: Naive FPY vs Governed MP FPY on SMT-L01
             cur.execute(

@@ -33,6 +33,7 @@ from dataagent_ontology.config import ONTOLOGY_DIR, Settings
 from dataagent_ontology.ontology_loader import (
     SAFE_IDENT_RE,
     ActionsFile,
+    FunctionsFile,
     MetricDef,
     MetricsFile,
     ObjectDef,
@@ -369,6 +370,20 @@ def export_studio_ontology(ontology_dir: Path = ONTOLOGY_DIR) -> dict[str, Any]:
     relations_file = RelationsFile.model_validate(rel_data)
     metrics_file = MetricsFile.model_validate(met_data)
 
+    actions_list: list[dict[str, Any]] = []
+    actions_path = ontology_dir / "actions.yaml"
+    if actions_path.exists():
+        _, act_data = _load_yaml_text_and_dict(actions_path)
+        actions_file = ActionsFile.model_validate(act_data)
+        actions_list = [a.model_dump(exclude_none=True) for a in actions_file.actions]
+
+    functions_list: list[dict[str, Any]] = []
+    functions_path = ontology_dir / "functions.yaml"
+    if functions_path.exists():
+        _, fn_data = _load_yaml_text_and_dict(functions_path)
+        functions_file = FunctionsFile.model_validate(fn_data)
+        functions_list = [f.model_dump(exclude_none=True) for f in functions_file.functions]
+
     return {
         "objects_meta": {
             "version": objects_file.version,
@@ -389,6 +404,8 @@ def export_studio_ontology(ontology_dir: Path = ONTOLOGY_DIR) -> dict[str, Any]:
         "objects": [o.model_dump(exclude_none=True) for o in objects_file.objects],
         "relations": [r.model_dump(exclude_none=True) for r in relations_file.relations],
         "metrics": [m.model_dump(exclude_none=True) for m in metrics_file.metrics],
+        "actions": actions_list,
+        "functions": functions_list,
         "raw_yaml": {
             "objects": raw_objects,
             "relations": raw_relations,

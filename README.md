@@ -1,13 +1,13 @@
 # DataAgent-Ontology
 
-> 面向 **智能手机制造（SMT 贴片 + FATP 整机组装）** 场景的可演进 **Data + Ontology 智能问数、根因分析与受控决策工作台**。
+> 面向 **智能手机制造（SMT 贴片 + FATP 整机组装）** 场景的架构师级 **Data + Ontology + AI** 标杆系统：融合 **混合 OSDK 动态本体引擎、万级单机 SN 4M1E 统计因果归因、What-If 决策沙盘、主动战情状态机 + Fact Verifier 与受控可回滚动力学写回**。
 
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL_16-pgvector-4169E1?style=flat-square&logo=postgresql&logoColor=white)
 ![Neo4j](https://img.shields.io/badge/Neo4j-5.26_Community-008CC1?style=flat-square&logo=neo4j&logoColor=white)
-![Streaming](https://img.shields.io/badge/Streaming-Redpanda_%2B_Flink_1.20-D97706?style=flat-square)
+![Streaming](https://img.shields.io/badge/Streaming-Redpanda_%2B_SPC_%2B_Flink-D97706?style=flat-square)
 ![MCP](https://img.shields.io/badge/Protocol-MCP_Server-0D9488?style=flat-square)
-![Version](https://img.shields.io/badge/Version-v1.2.0-18181B?style=flat-square)
+![Version](https://img.shields.io/badge/Version-v2.0.0-18181B?style=flat-square)
 
 ![DataAgent-Ontology 运行台主界面](docs/assets/ui-runtime-workbench.png)
 
@@ -17,10 +17,10 @@
 
 在真实制造业数仓场景下，直接拿大模型做 **裸表 Text2SQL** 或 **纯文档 Vector RAG** 往往会出现严重幻觉与业务断层。本项目参考 **Palantir Foundry** 的「语义层 + 动力学层」理念，构建了一套声明式业务本体（YAML Ontology）驱动的工程闭环，集中解决四个高频痛点：
 
-1. **受控指标口径防幻觉**：通过 `ontology/metrics.yaml` 固化 `一次良率 (FPY)`、`OEE`、`MTBF`、`非计划停机工时` 计算逻辑，强制隔离 `EVT/DVT` 试产、`REWORK` 返工与计划保养停机，拒绝模型自由发挥写错 SQL。
-2. **主数据编码消歧（Entity Resolution）**：自动打通 ERP 正式料号、车间老 MES 编码（如 `MES-PM8550-V1`）与获批二供替代料映射。
-3. **3 级 BOM 多跳影响分析 & 跨模态根因融合**：串联 `产线 → 设备 → 报警码 → 故障模式 → 维修 SOP（Markdown / PDF / TXT）→ 3 级 BOM → 波及在制工单`，联合结构化数仓、图数据库与非结构化知识库协同推理。
-4. **批次双向追溯 & 受控写回（Human-in-the-Loop）**：正向追溯异常来料批次波及的在制工单，反向定位良率骤降背后的疑似来料批次；Agent 只能起草 Action 提案（`PENDING_CONFIRMATION`），经工程师审批后才执行 PostgreSQL + Neo4j 原子双写。
+1. **受控语义指标与跨工序衍生计算**：通过 `ontology/metrics.yaml` 固化 `一次良率 (FPY)`、`OEE`、`MTBF`、`非计划停机工时` 及跨工段衍生复合指标 **`端到端滚动直通率 (RTY = SMT_FPY × FATP_FPY)`**，支持前 7 天基线环比与 **Z-Score 异常跌落检测**。
+2. **混合 OSDK 动态本体引擎（打破硬编码工具天花板）**：除高频领域复合工具外，新增基于 `objects.yaml` / `relations.yaml` 的通用动态编译器（`query_objects` / `traverse_links`），在 Studio 中新增的任意对象/关系无需修改 Python 代码即可被 Agent 安全查询与受限跳数遍历。
+3. **万级单机 SN 真实 4M1E 因果归因（彻底移除预埋答案边）**：生成 10,400 台单机 SN 与 24,975 条时态过站明细，内嵌 **真来料杀手（Case 1）/ FCT 3 号治具误杀陷阱（Case 2）/ 回流焊 SPC 软漂移 + 拼板第 2 穴（Case 3）** 三类混淆分布；由纯 Python 精确 **Fisher 检验 + 卡方检验** 动态归因，主动拦截“误杀健康来料并停线”的百万级决策事故。
+4. **What-If 决策沙盘 + 主动战情状态机 + 可回滚 Kinetic Action v2**：围绕 **Data Quality 契约门禁 → 4M1E 归因 → 三路 Hybrid GraphRAG（PG 词法 + pgvector + 动态图扩展 + Rerank）→ What-If 三方案成本/交期/齐套对比 → Fact Verifier 零幻觉核验** 打造 6 阶段主动战情指挥舱，支持 5 类受控 Action（含 SN 精准 Hold、治具锁定下线、ECN 二供切料）与双库原子补偿回滚。
 
 ### 实测对比：20 题 EDD 自动化基准评测
 
@@ -36,18 +36,23 @@
 
 ## 二、工作台界面一览（UI Showcase）
 
-前端采用 **零构建原生 HTML/CSS/JS** 实现，视觉设计遵循 **Palantir Foundry 暖石墨深色工业指挥台** 规范（详见 [.stitch/DESIGN.md](.stitch/DESIGN.md)），包含双工作空间与可拖拽分栏：
+前端采用 **零构建原生 HTML/CSS/JS** 实现，视觉设计遵循 **Palantir Foundry 暖石墨深色工业指挥台** 规范（详见 [.stitch/DESIGN.md](.stitch/DESIGN.md)），包含三大工作空间：
 
-### 1. 工作空间 1：智能问答与运行台（Runtime Workbench）
+### 0. 工作空间 1：主动战情指挥舱（War Room Decision Cockpit · v2.0 新增）
+- **左侧触发与门禁栏**：实时展示 **Data Quality 契约门禁（9/9 PASS）**，支持一键触发三大真实混淆场景（Case 1 真来料杀手 / Case 2 治具误杀陷阱 / Case 3 SPC 软漂移+第 2 穴），管理持久化战情案卷队列。
+- **中间战情决策区**：展示 6 阶段流水线轨迹、**Fact Verifier 零幻觉核验徽章**、防误杀红线横幅、原生 SVG **4M1E 统计显著性柱状图** & **SPC 漂移曲线**、**What-If 三方案成本/交期/齐套对比矩阵** 与可溯源 8D 证据简报。
+- **右侧 HITL 审批与回滚停靠栏**：对案卷自动起草的精准 Action（SN Hold / 治具下线 / ECN 二供切料 / 批次隔离 / 维修派工）一键执行审批双写、驳回或 **补偿回滚（Rollback）**。
+
+### 1. 工作空间 2：智能问答与运行台（Runtime Workbench）
 - **左侧智能问数栏**：支持一键切换对比 `本体 + GraphRAG` / `裸表 Text2SQL` / `纯 Vector RAG`，展示工具调用链轨迹、延迟统计、结构化结论与内联 **受控 Action 审批卡片**。
 - **右侧五标签运行态浏览器**：集成 **Neo4j 本体知识图谱**（自动高亮命中推理路径与异常告警节点）、**实时遥测流**（Redpanda + Flink 故障注入与 1 分钟滚动窗口）、**受控 Action 审批台**、**EDD 评测看板** 与 **Trace 纠偏审计**。
 
 ![智能问答与运行台](docs/assets/ui-runtime-workbench.png)
 
-### 2. 工作空间 2：本体建模工坊（Ontology Studio IDE）
+### 2. 工作空间 3：本体建模工坊（Ontology Studio IDE v2）
 - **左侧 PG 数仓 Schema 抽屉**：自动探查 PostgreSQL `gold` / `silver` 表结构、主外键与数据样本，支持勾选表一键触发 **AI 生成本体 DRAFT 草案**（绝不越权直写 YAML）。
 - **中间原生 SVG 元模型画布 + 底部指标抽屉**：可视化拖拽编排对象卡片、关系映射边（已映射 / 未映射状态区分）与指标过滤口径。
-- **右侧属性检查器 / DRAFT 审修 / 三重校验认证**：执行 Pydantic 交叉引用 + `sqlglot` AST 校验 + PG 实表实列核验，生成 Unified Diff，人工认证后热重载并支持 **声明式无损 MERGE 同步入 Neo4j**。
+- **右侧四标签面板**：属性检查器 / AI DRAFT 审修 / 三重校验认证 + **v2.0 新增「函数与纠偏 DRAFT」面板**（展示 `functions.yaml` 一等公民函数、`actions.yaml` 前置与回滚契约及 Trace 人工纠偏自动合成的 DRAFT 补丁收件箱）。
 
 ![本体建模工坊 Studio IDE](docs/assets/ui-ontology-studio.png)
 
@@ -104,13 +109,13 @@ flowchart TB
 | :--- | :--- | :--- |
 | **语义与动力学本体建模** | 声明式 YAML 定义 Object / Relation / Metric / Action；Pydantic 强类型校验与跨文件引用完整性检查 | [ontology/](ontology/) · [ontology_loader.py](src/dataagent_ontology/ontology_loader.py) |
 | **Medallion 奖牌数仓分层** | PostgreSQL `bronze`（含试产/返工/噪声的原始表）→ `silver`（清洗与编码消歧）→ `gold`（正式口径事实/维度表）→ `audit`（交互 Trace 与审批流） | [pg_etl.py](src/dataagent_ontology/data_pipeline/pg_etl.py) · [init.sql](infra/postgres/init.sql) |
-| **Hybrid GraphRAG & 多模态检索** | Markdown / PDF（`pypdf`）/ TXT 知识切片入库；`pgvector` 向量检索 + 关键词检索 + **RRF（倒数排名融合）** + Neo4j 图谱上下文联动 | [hybrid_rag.py](src/dataagent_ontology/knowledge_store/hybrid_rag.py) · [sop_ingest.py](src/dataagent_ontology/data_pipeline/sop_ingest.py) |
-| **SQL AST 安全护栏** | 基于 `sqlglot` 解析生成的 SQL 抽象语法树，强制只读 `SELECT` 拦截 DDL/DML，限制仅访问受控 `gold` 视图/表 | [pg_store.py](src/dataagent_ontology/knowledge_store/pg_store.py) |
-| **受控动力学写回 (HITL)** | 两阶段提交：Agent 仅生成 `PENDING_CONFIRMATION` 提案，工程师人工审批后执行 PG 业务表 + Neo4j 节点原子双写与审计落库 | [action_store.py](src/dataagent_ontology/knowledge_store/action_store.py) |
-| **可视化本体建模与增量同步** | PG Schema 元数据探查、AI DRAFT 草案隔离机制、Unified Diff 预览、以及保留实时 `ALARM` 状态的声明式无损 `MERGE` 入图 | [studio_service.py](src/dataagent_ontology/studio_service.py) · [declarative_neo4j_sync.py](src/dataagent_ontology/data_pipeline/declarative_neo4j_sync.py) |
-| **实时工业流数字孪生** | Redpanda（Kafka 兼容）+ Apache Flink 1.20 1 分钟滚动窗口聚合、OEM 红线告警判定、PG 落库与 Neo4j 节点实时点红 | [streaming/](src/dataagent_ontology/streaming/) · [docker-compose.yml](docker-compose.yml) |
-| **MCP 协议标准化封装** | 将本体查询、图谱追溯、SOP 检索、Action 起草封装为标准 Model Context Protocol (MCP) 工具，供外部 AI IDE 直接调用 | [mcp_server.py](src/dataagent_ontology/semantic_mcp/mcp_server.py) · [tools.py](src/dataagent_ontology/semantic_mcp/tools.py) |
-| **EDD 评测驱动开发** | 构建 20 道覆盖口径坑、编码消歧、多跳 BOM 与跨模态的黄金题集，自动化跑分对比 3 种架构并支持人工 Trace 纠偏反哺 | [evals/](evals/) · [agent_core/](src/dataagent_ontology/agent_core/) |
+| **混合 OSDK 动态本体引擎** | 基于 `objects.yaml` / `relations.yaml` 动态编译安全 SQL 与受限跳数 Cypher（Studio 新增对象零代码即刻可查） | [osdk/query_compiler.py](src/dataagent_ontology/osdk/query_compiler.py) |
+| **一等公民本体函数与因果归因** | `functions.yaml` 注册制计算层：纯 Python 精确 Fisher 检验 + 卡方 4M1E 归因、防误杀分类、What-If 三方案决策沙盘与单机 SN 基因追溯 | [functions/](src/dataagent_ontology/functions/) · [ontology/functions.yaml](ontology/functions.yaml) |
+| **数据质量契约门禁 & 有状态 SPC** | Gold/Silver 9 项 Data Quality 契约校验；有状态 `Cp`/`Cpk` + Nelson 规则 1/2/3 软漂移预警与主动战情唤醒 | [data_quality.py](src/dataagent_ontology/data_pipeline/data_quality.py) · [spc_engine.py](src/dataagent_ontology/streaming/spc_engine.py) |
+| **主动战情状态机 + Fact Verifier** | 6 阶段确定性战情流水线（DQ → 4M1E → 三路 GraphRAG → What-If → 8D 简报 → HITL 起草）+ 独立事实与防误杀核验器 | [warroom_workflow.py](src/dataagent_ontology/agent_core/warroom_workflow.py) · [verifier.py](src/dataagent_ontology/agent_core/verifier.py) |
+| **三路 Hybrid GraphRAG + Rerank** | PG 工业码精确词法检索 + `pgvector` 语义 + 中文别名动态实体图扩展，三路 RRF + 跨信号 Reranker + 精确切片引用标号 | [hybrid_rag.py](src/dataagent_ontology/knowledge_store/hybrid_rag.py) · [sop_ingest.py](src/dataagent_ontology/data_pipeline/sop_ingest.py) |
+| **声明式 Action v2 与补偿回滚** | 5 类受控写回动作（含精准 SN Hold、治具下线、ECN 二供切料），全动作支持 PG+Neo4j 原子补偿回滚与审计追踪 | [action_store.py](src/dataagent_ontology/knowledge_store/action_store.py) · [ontology/actions.yaml](ontology/actions.yaml) |
+| **EDD v2.0 35 题多维评测与自进化** | 35 题基准覆盖指标口径、防误杀工具轨迹断言（`required_tools`/`forbidden_tools`）、OSDK 与 What-If；Trace 纠偏自动反哺 Studio DRAFT | [evals/v2_benchmark.yaml](evals/v2_benchmark.yaml) · [evals/runner.py](evals/runner.py) |
 
 ---
 
@@ -222,10 +227,35 @@ uv run --offline dao stream-sim --fault reflow_overtemp --ticks 5
 }
 ```
 
-### 6. 运行离线单元测试
+### 6. v2.0 架构师级进阶演练命令
 
 ```bash
-uv run --offline python -m unittest discover -s tests -v
+# 1. 运行数仓数据质量契约门禁（9/9 规则校验）
+uv run --offline dao dq-check
+
+# 2. 运行万级 SN 4M1E 统计归因（体验 Case 2 治具防误杀陷阱 vs Case 1 真来料杀手）
+uv run --offline dao diagnose-4m1e --wo WO-202611-107 --station FCT
+uv run --offline dao diagnose-4m1e --wo WO-202611-108 --station FCT
+
+# 3. 运行 What-If 运营决策沙盘对比（质量风险 vs 交期 vs 二供齐套 vs 综合成本）
+uv run --offline dao simulate-whatif --type MATERIAL_KILLER --lot LOT-PM8550-2611B
+uv run --offline dao simulate-whatif --type FIXTURE_KILLER --fixture FIX-FCT01-S3
+
+# 4. 触发 6 阶段主动战情状态机（自动产出 Verified 8D 简报与待审 HITL 提案）
+uv run --offline dao warroom-trigger --preset case2_fixture_false_kill
+
+# 5. 测试 OSDK 动态编译查询与 Action 补偿回滚
+uv run --offline dao osdk-query FixtureSlot --limit 5
+uv run --offline dao rollback-action <PROPOSAL_ID> --reason "演练还原"
+
+# 6. 运行 EDD v2.0 35 题多维评测（含轨迹与防误杀断言）
+uv run --offline dao eval --phase 3
+```
+
+### 7. 运行离线单元测试
+
+```bash
+uv run --offline python -m unittest tests/test_core_guardrails.py tests/test_milestone1_causal_4m1e.py tests/test_milestone2_osdk_whatif_actions.py tests/test_milestone3_spc_rag_warroom.py -v
 ```
 
 ---

@@ -32,3 +32,4 @@ ontology/.backups/
 
 # Stitch temporary captured snapshots
 .stitch/*.html
+.stitch/designs/

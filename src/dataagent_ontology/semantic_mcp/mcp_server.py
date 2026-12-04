@@ -60,6 +60,11 @@ def build_mcp_server() -> MCPServer:
         """Kinetic human-in-the-loop action contracts (actions.yaml)."""
         return _read_yaml_text("actions.yaml")
 
+    @mcp.resource("ontology://functions")
+    def resource_functions() -> str:
+        """First-class deterministic Ontology Functions registry (functions.yaml)."""
+        return _read_yaml_text("functions.yaml")
+
     # ------------------------------------------------------------------
     # 9 Governed MCP Tools (7 Read/GraphRAG + 2 Two-Phase Action Proposals)
     # ------------------------------------------------------------------
@@ -80,8 +85,9 @@ def build_mcp_server() -> MCPServer:
         filters: dict[str, Any] | None = None,
         date_from: str | None = None,
         date_to: str | None = None,
+        compare_baseline: bool = False,
     ) -> str:
-        """Query governed KPI (first_pass_yield, oee, mtbf, unplanned_downtime_hours) with mandatory filters."""
+        """Query governed KPI (FPY, OEE, MTBF, downtime, derived RTY) with optional 7-day baseline comparison."""
         return toolset.execute(
             "query_metric",
             {
@@ -90,6 +96,49 @@ def build_mcp_server() -> MCPServer:
                 "filters": filters,
                 "date_from": date_from,
                 "date_to": date_to,
+                "compare_baseline": compare_baseline,
+            },
+        )
+
+    @mcp.tool()
+    def query_objects(
+        object_type: str,
+        filters: list[dict[str, Any]] | None = None,
+        select_fields: list[str] | None = None,
+        group_by: list[str] | None = None,
+        aggregations: list[dict[str, Any]] | None = None,
+        order_by: list[dict[str, Any]] | None = None,
+        limit: int = 50,
+    ) -> str:
+        """OSDK dynamic Ontology Object Set query compiler over any object in ontology/objects.yaml."""
+        return toolset.execute(
+            "query_objects",
+            {
+                "object_type": object_type,
+                "filters": filters,
+                "select_fields": select_fields,
+                "group_by": group_by,
+                "aggregations": aggregations,
+                "order_by": order_by,
+                "limit": limit,
+            },
+        )
+
+    @mcp.tool()
+    def traverse_links(
+        start_object: str,
+        start_id: str,
+        relation_path: list[str],
+        limit: int = 50,
+    ) -> str:
+        """OSDK dynamic bounded-hop (1-3 hops) Neo4j relation traversal over ontology/relations.yaml."""
+        return toolset.execute(
+            "traverse_links",
+            {
+                "start_object": start_object,
+                "start_id": start_id,
+                "relation_path": relation_path,
+                "limit": limit,
             },
         )
 
@@ -166,6 +215,69 @@ def build_mcp_server() -> MCPServer:
         )
 
     @mcp.tool()
+    def run_4m1e_commonality(
+        line_id: str | None = None,
+        work_order_id: str | None = None,
+        station_type: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        shift: str | None = None,
+        defect_code: str | None = None,
+    ) -> str:
+        """Run 4M1E unit-level statistical commonality attribution (Fisher exact test) and anti-false-kill check."""
+        return toolset.execute(
+            "run_4m1e_commonality",
+            {
+                "line_id": line_id,
+                "work_order_id": work_order_id,
+                "station_type": station_type,
+                "date_from": date_from,
+                "date_to": date_to,
+                "shift": shift,
+                "defect_code": defect_code,
+            },
+        )
+
+    @mcp.tool()
+    def trace_unit_sn_genealogy(
+        unit_sn: str | None = None,
+        panel_id: str | None = None,
+        limit: int = 40,
+    ) -> str:
+        """Trace full temporal SMT-to-FATP station genealogy for a UnitSN or 4-up Panel."""
+        return toolset.execute(
+            "trace_unit_sn_genealogy",
+            {"unit_sn": unit_sn, "panel_id": panel_id, "limit": limit},
+        )
+
+    @mcp.tool()
+    def check_data_quality_contracts(scope: str = "all") -> str:
+        """Run Gold/Silver Data Quality contract checks before trusting KPIs or 4M1E root-cause attribution."""
+        return toolset.execute("check_data_quality_contracts", {"scope": scope})
+
+    @mcp.tool()
+    def simulate_mitigation_scenarios(
+        scenario_type: str,
+        lot_id: str | None = None,
+        fixture_id: str | None = None,
+        machine_id: str | None = None,
+        work_order_id: str | None = None,
+        panel_cavity: int | None = None,
+    ) -> str:
+        """What-If operational decision sandbox comparing 3 containment scenarios by cost, delay, kitting, and risk."""
+        return toolset.execute(
+            "simulate_mitigation_scenarios",
+            {
+                "scenario_type": scenario_type,
+                "lot_id": lot_id,
+                "fixture_id": fixture_id,
+                "machine_id": machine_id,
+                "work_order_id": work_order_id,
+                "panel_cavity": panel_cavity,
+            },
+        )
+
+    @mcp.tool()
     def propose_maintenance_ticket(
         machine_id: str,
         alarm_code: str,
@@ -198,6 +310,56 @@ def build_mcp_server() -> MCPServer:
                 "lot_id": lot_id,
                 "reason": reason,
                 "impacted_work_order_ids": impacted_work_order_ids,
+            },
+        )
+
+    @mcp.tool()
+    def propose_hold_unit_sns(
+        reason: str,
+        unit_sns: list[str] | None = None,
+        scope_lot_id: str | None = None,
+        scope_fixture_id: str | None = None,
+        scope_work_order_id: str | None = None,
+        scope_cavity: int | None = None,
+    ) -> str:
+        """Draft a precision UnitSN-level containment Hold proposal (PENDING_CONFIRMATION)."""
+        return toolset.execute(
+            "propose_hold_unit_sns",
+            {
+                "reason": reason,
+                "unit_sns": unit_sns,
+                "scope_lot_id": scope_lot_id,
+                "scope_fixture_id": scope_fixture_id,
+                "scope_work_order_id": scope_work_order_id,
+                "scope_cavity": scope_cavity,
+            },
+        )
+
+    @mcp.tool()
+    def propose_disable_test_fixture(fixture_id: str, reason: str) -> str:
+        """Draft a proposal to lock an anomalous FCT/AOI FixtureSlot offline (PENDING_CONFIRMATION)."""
+        return toolset.execute(
+            "propose_disable_test_fixture",
+            {"fixture_id": fixture_id, "reason": reason},
+        )
+
+    @mcp.tool()
+    def propose_activate_second_source(
+        primary_part_id: str,
+        alt_part_id: str,
+        standby_lot_id: str,
+        ecn_no: str,
+        reason: str,
+    ) -> str:
+        """Draft an ECN-governed 2nd-source substitute switch proposal (PENDING_CONFIRMATION)."""
+        return toolset.execute(
+            "propose_activate_second_source",
+            {
+                "primary_part_id": primary_part_id,
+                "alt_part_id": alt_part_id,
+                "standby_lot_id": standby_lot_id,
+                "ecn_no": ecn_no,
+                "reason": reason,
             },
         )
 

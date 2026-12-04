@@ -65,6 +65,12 @@ def generate_telemetry_events(ticks: int = 5, fault_type: str = "none") -> list[
                     val = round(251.0 + tick * 2.1 + rng.uniform(0.0, 0.8), 2)
                 elif s["machine_id"] == "SMT-L01-RF01" and s["param_name"] == "n2_oxygen_ppm":
                     val = round(780.0 + tick * 42.0 + rng.uniform(0.0, 15.0), 1)
+            elif fault_type == "reflow_spc_drift":
+                # Subtle pre-redline SPC drift: climbs 246.2 -> 252.2C (stays below 253C hard redline!)
+                # Triggers Nelson Rule 2 + Rule 3 + CPK < 1.20 before catastrophic scrap occurs.
+                if s["machine_id"] == "SMT-L01-RF01" and s["param_name"] == "zone4_temp_c":
+                    step = min(tick, 10)
+                    val = round(246.2 + step * 0.68, 2)
             elif fault_type == "mounter_vacuum":
                 if s["machine_id"] == "SMT-L01-MNT01" and s["param_name"] == "nozzle_vacuum_kpa":
                     val = round(-52.0 + tick * 3.4 + rng.uniform(0.0, 1.2), 2)

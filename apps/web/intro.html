@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DataAgent-Ontology v2.0 · 手机制造 AI 决策工作台</title>
+  <meta name="description" content="让工厂数据自己找出真因。5 分钟定位良率异常、算清停线成本、经人工审批安全执行。" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/intro.css?v=2.1.0" />
+</head>
+<body>
+  <!-- Sticky Minimal Topbar -->
+  <header class="intro-nav">
+    <div class="container intro-nav-inner">
+      <a href="/intro" class="nav-brand" aria-label="DataAgent-Ontology 首页">
+        <span class="nav-brand-mark">DO</span>
+        <span class="nav-brand-title">
+          DataAgent-Ontology
+          <span class="ver-pill">v2.0</span>
+        </span>
+      </a>
+
+      <nav class="nav-links" aria-label="页面导航">
+        <a class="nav-link" href="#demo" data-section="demo">功能演示</a>
+        <a class="nav-link" href="#value" data-section="value">核心价值</a>
+        <a class="nav-link" href="#proof" data-section="proof">效果对比</a>
+        <a class="nav-link" href="#roles" data-section="roles">适用角色</a>
+      </nav>
+
+      <div class="nav-actions">
+        <a class="btn btn-ghost btn-sm" href="/?ws=studio">建模工坊</a>
+        <a class="btn btn-primary btn-sm" href="/?ws=warroom">进入控制台 →</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- ============================================================
+     * 1. Hero + Clean 4-Tab Interactive Showcase
+     * ============================================================ -->
+    <section id="demo" class="hero">
+      <div class="container">
+        <div class="hero-top">
+          <div class="hero-pill">
+            <span class="dot-ok" aria-hidden="true"></span>
+            <span id="live-status-text">智能手机制造（SMT + FATP）AI 决策工作台</span>
+          </div>
+
+          <h1 class="hero-headline">
+            让工厂数据，<br />
+            <span class="accent-line">5 分钟找出良率真因。</span>
+          </h1>
+
+          <p class="hero-sub">
+            不用翻几十张报表，不再凭经验盲猜。查清根因、算清停线成本、人工审批执行，一站闭环。
+          </p>
+
+          <div class="hero-cta-row">
+            <a class="btn btn-primary btn-lg" href="/?ws=warroom">打开战情指挥舱 →</a>
+            <a class="btn btn-secondary btn-lg" href="/?ws=runtime">试试智能问答</a>
+          </div>
+        </div>
+
+        <!-- Clean 4-Tab Interactive Preview -->
+        <div class="showcase-shell">
+          <div class="showcase-tabs" role="tablist" aria-label="核心工作台切换">
+            <button type="button" class="showcase-tab active" role="tab" aria-selected="true" data-showcase="warroom">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+                <path d="M2 17l10 5 10-5"></path>
+                <path d="M2 12l10 5 10-5"></path>
+              </svg>
+              <span>战情指挥舱</span>
+            </button>
+
+            <button type="button" class="showcase-tab" role="tab" aria-selected="false" data-showcase="runtime">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="4 17 10 11 4 5"></polyline>
+                <line x1="12" y1="19" x2="20" y2="19"></line>
+              </svg>
+              <span>智能问答</span>
+            </button>
+
+            <button type="button" class="showcase-tab" role="tab" aria-selected="false" data-showcase="studio">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+                <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+              </svg>
+              <span>本体建模</span>
+            </button>
+
+            <button type="button" class="showcase-tab" role="tab" aria-selected="false" data-showcase="actions">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                <polyline points="9 12 11 14 15 10"></polyline>
+              </svg>
+              <span>审批写回</span>
+            </button>
+          </div>
+
+          <div class="showcase-stage">
+            <!-- Tab 1: War-Room -->
+            <div class="showcase-panel active" data-panel="warroom">
+              <div class="stage-head">
+                <div>
+                  <span class="badge badge-crimson">已锁定真因</span>
+                  <span class="stage-title">FATP-L01 良率突降 · 自动归因与止损方案</span>
+                </div>
+                <a class="stage-link" href="/?ws=warroom">立即演练 →</a>
+              </div>
+
+              <div class="stage-grid-2">
+                <div class="stage-card">
+                  <div class="stage-card-label">根因排查结果（从 10,400 台手机自动统计）</div>
+                  <div class="bar-list">
+                    <div class="bar-item is-hit">
+                      <div class="bar-top">
+                        <span>来料批次 <code>LOT-PM8550-2611B</code></span>
+                        <strong class="tabular">风险 36.3x</strong>
+                      </div>
+                      <div class="bar-track"><div class="bar-fill" style="width:94%;"></div></div>
+                    </div>
+                    <div class="bar-item">
+                      <div class="bar-top">
+                        <span>贴片机吸嘴 · 其他设备</span>
+                        <span class="tabular muted">正常 1.3x</span>
+                      </div>
+                      <div class="bar-track"><div class="bar-fill" style="width:18%;"></div></div>
+                    </div>
+                    <div class="bar-item">
+                      <div class="bar-top">
+                        <span>测试治具槽位 · 排除误杀</span>
+                        <span class="tabular muted">正常 1.4x</span>
+                      </div>
+                      <div class="bar-track"><div class="bar-fill" style="width:20%;"></div></div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="stage-card stage-card-accent">
+                  <div class="stage-card-label">系统推荐最优动作</div>
+                  <div class="big-callout">
+                    <span class="big-callout-num tabular">省 ¥38.4 万</span>
+                    <span class="big-callout-sub">相比整批停线，成本直降 52%</span>
+                  </div>
+                  <ul class="clean-list">
+                    <li>精准拦截 <strong>575 台</strong> 风险手机，不误伤良品</li>
+                    <li>按规范切换 <strong>二供替代料</strong>，产线不停工</li>
+                    <li>已自动生成 <strong>3 份审批单</strong>，等工程师确认</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 2: Runtime Q&A -->
+            <div class="showcase-panel" data-panel="runtime" hidden>
+              <div class="stage-head">
+                <div>
+                  <span class="badge badge-teal">有据可查</span>
+                  <span class="stage-title">用自然语言提问，直接给出数据 + 工艺规范依据</span>
+                </div>
+                <a class="stage-link" href="/?ws=runtime">去提问 →</a>
+              </div>
+
+              <div class="stage-grid-2">
+                <div class="stage-card">
+                  <div class="qa-q">“WO-202611-107 良率变差，是来料问题还是治具测错了？”</div>
+                  <div class="qa-a">
+                    <strong>结论：测试治具误杀（非来料问题）。</strong><br />
+                    仅 <code>FIX-FCT01-S3</code> 槽位不良率高达 <strong>43.8%</strong>，同批物料在其余 7 个槽位良率均 &gt;98.5%。<br />
+                    <span class="qa-cite">依据：单机统计校验 + [SOP-FCT-012 治具维护规范]</span>
+                  </div>
+                </div>
+
+                <div class="stage-card">
+                  <div class="stage-card-label">同步高亮影响链路</div>
+                  <div class="flow-chain">
+                    <div class="flow-node is-warn">
+                      <small>异常槽位</small>
+                      <strong>FIX-FCT01-S3</strong>
+                    </div>
+                    <span class="flow-arrow">→</span>
+                    <div class="flow-node is-teal">
+                      <small>所属机台</small>
+                      <strong>FATP-L01-FCT01</strong>
+                    </div>
+                    <span class="flow-arrow">→</span>
+                    <div class="flow-node">
+                      <small>处理手册</small>
+                      <strong>SOP-FCT-012</strong>
+                    </div>
+                  </div>
+                  <p class="stage-hint">每一条结论都经过事实验证，杜绝 AI 编造数字。</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 3: Ontology Studio -->
+            <div class="showcase-panel" data-panel="studio" hidden>
+              <div class="stage-head">
+                <div>
+                  <span class="badge badge-emerald">统一口径</span>
+                  <span class="stage-title">把散落的表、设备与手册，变成 AI 能懂的工厂地图</span>
+                </div>
+                <a class="stage-link" href="/?ws=studio">打开工坊 →</a>
+              </div>
+
+              <div class="studio-pills-grid">
+                <div class="studio-pill-card">
+                  <div class="studio-pill-num tabular">12</div>
+                  <div class="studio-pill-name">核心业务对象</div>
+                  <div class="studio-pill-sub">产线、设备、治具、物料、批次、单机 SN、工单…</div>
+                </div>
+                <div class="studio-pill-card">
+                  <div class="studio-pill-num tabular">20</div>
+                  <div class="studio-pill-name">业务关联关系</div>
+                  <div class="studio-pill-sub">从一颗芯片批次到整机出货，上下游一键穿透</div>
+                </div>
+                <div class="studio-pill-card">
+                  <div class="studio-pill-num tabular">5</div>
+                  <div class="studio-pill-name">认证计算指标</div>
+                  <div class="studio-pill-sub">良率、OEE、直通率全厂统一算法，永不算错</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 4: Controlled Actions -->
+            <div class="showcase-panel" data-panel="actions" hidden>
+              <div class="stage-head">
+                <div>
+                  <span class="badge badge-amber">人机协同 · 可随时回滚</span>
+                  <span class="stage-title">AI 负责起草方案，关键操作永远由人把关</span>
+                </div>
+                <a class="stage-link" href="/?ws=runtime&amp;tab=actions">查看审批台 →</a>
+              </div>
+
+              <div class="approval-steps">
+                <div class="approval-step">
+                  <span class="step-tag">01</span>
+                  <strong>AI 自动起草</strong>
+                  <p>按规范生成拦截清单、二供切换或维修工单，先做合规检查。</p>
+                </div>
+                <div class="approval-step is-highlight">
+                  <span class="step-tag">02</span>
+                  <strong>工程师一键审批</strong>
+                  <p>页面核对影响范围，点击批准才生效，绝不越权改数据。</p>
+                </div>
+                <div class="approval-step">
+                  <span class="step-tag">03</span>
+                  <strong>留痕与一键回滚</strong>
+                  <p>同步更新业务库与图谱，若现场有变，随时安全撤销。</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+     * 2. Core Value: 3 Scannable Pillars (Zero Jargon)
+     * ============================================================ -->
+    <section id="value" class="section">
+      <div class="container">
+        <div class="section-header reveal">
+          <h2 class="section-title">三件事，把工厂排障从“熬夜救火”变成“精准指挥”</h2>
+          <p class="section-desc">不用懂底层算法，只看现场最关心的三个问题。</p>
+        </div>
+
+        <div class="value-grid">
+          <article class="value-card reveal">
+            <div class="value-num tabular">01</div>
+            <h3 class="value-title">查得准，不误杀</h3>
+            <p class="value-desc">自动排查人、机、料、法、测五大维度，分清「真来料不良」与「治具测错」，不再错锁好料。</p>
+            <div class="value-visual">
+              <div class="mini-tag-row">
+                <span class="badge badge-crimson">真来料杀手 → 隔离批次</span>
+                <span class="badge badge-amber">治具误杀 → 仅停槽位</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="value-card reveal">
+            <div class="value-num tabular">02</div>
+            <h3 class="value-title">算得清，选最省</h3>
+            <p class="value-desc">自动对比「全线停工」「换替代料」「冒险继续」三套方案的成本与风险，直接给出最优解。</p>
+            <div class="value-visual">
+              <div class="cost-compare">
+                <div class="cost-col">
+                  <span>保守停线</span>
+                  <strong class="tabular">¥73.2万</strong>
+                </div>
+                <div class="cost-col is-best">
+                  <span>推荐二供</span>
+                  <strong class="tabular">¥34.8万</strong>
+                </div>
+                <div class="cost-col is-bad">
+                  <span>违规硬干</span>
+                  <strong class="tabular">高风险</strong>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="value-card reveal">
+            <div class="value-num tabular">03</div>
+            <h3 class="value-title">控得住，可撤回</h3>
+            <p class="value-desc">拦截手机、禁用治具、切换物料都必须经人确认后执行，全程留痕并支持一键回滚。</p>
+            <div class="value-visual">
+              <div class="mini-flow">
+                <span>AI 提案</span>
+                <span>→</span>
+                <span class="is-teal">人工批准</span>
+                <span>→</span>
+                <span>可回滚执行</span>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+     * 3. Proof: Benchmark Comparison + 4 Live Big Numbers
+     * ============================================================ -->
+    <section id="proof" class="section">
+      <div class="container">
+        <div class="section-header reveal">
+          <h2 class="section-title">为什么普通 AI 做不到，而它能做到？</h2>
+          <p class="section-desc">在 35 道真实手机制造排查考题中，懂业务本体的 AI 准确率领先传统方案一倍以上。</p>
+        </div>
+
+        <div class="proof-layout reveal">
+          <!-- Left: Simple 3-bar comparison -->
+          <div class="proof-card">
+            <div class="proof-card-title">35 道真实制造场景实测通过率</div>
+            <div class="bench-list">
+              <div>
+                <div class="bench-row-head">
+                  <strong>DataAgent-Ontology（本题项目）</strong>
+                  <span class="tabular" style="color:var(--teal-bright);font-weight:700;">97.1%</span>
+                </div>
+                <div class="bench-track"><div class="bench-bar is-teal" style="width:97.1%;"></div></div>
+                <div class="bench-note">口径零偏差 · 自动防误杀 · 每条数据可追溯</div>
+              </div>
+
+              <div>
+                <div class="bench-row-head">
+                  <span>普通知识库检索（Vector RAG）</span>
+                  <span class="tabular" style="color:var(--amber);">48.6%</span>
+                </div>
+                <div class="bench-track"><div class="bench-bar is-amber" style="width:48.6%;"></div></div>
+                <div class="bench-note">只能查文档，无法做万级单机统计归因</div>
+              </div>
+
+              <div>
+                <div class="bench-row-head">
+                  <span>直接查表问答（Text-to-SQL）</span>
+                  <span class="tabular muted">42.9%</span>
+                </div>
+                <div class="bench-track"><div class="bench-bar is-muted" style="width:42.9%;"></div></div>
+                <div class="bench-note">容易算错良率口径，也不懂工艺手册规范</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: 4 Live Big Numbers -->
+          <div class="kpi-2x2">
+            <div class="kpi-tile">
+              <span class="kpi-val tabular is-teal" id="kpi-live-ontology">12 / 20</span>
+              <span class="kpi-label">业务对象 / 关系图谱</span>
+            </div>
+            <div class="kpi-tile">
+              <span class="kpi-val tabular is-emerald" id="kpi-live-dq">9/9 PASS</span>
+              <span class="kpi-label">数据质量体检状态</span>
+            </div>
+            <div class="kpi-tile">
+              <span class="kpi-val tabular" id="kpi-live-fpy">98.42%</span>
+              <span class="kpi-label">SMT-L01 认证一次良率</span>
+            </div>
+            <div class="kpi-tile">
+              <span class="kpi-val tabular">10,400</span>
+              <span class="kpi-label">单机 SN 全链路可追溯</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+     * 4. Who Uses It: 4 Ultra-Concise Role Cards
+     * ============================================================ -->
+    <section id="roles" class="section">
+      <div class="container">
+        <div class="section-header reveal">
+          <h2 class="section-title">不同岗位，一眼找到自己的入口</h2>
+        </div>
+
+        <div class="roles-grid reveal">
+          <a class="role-tile" href="/?ws=warroom">
+            <span class="role-badge">PQE · 品质</span>
+            <h3>快速定责与隔离</h3>
+            <p>几分钟圈定问题手机范围，分清来料问题还是测试治具误杀。</p>
+            <span class="role-go">去战情指挥舱 →</span>
+          </a>
+
+          <a class="role-tile" href="/?ws=runtime&amp;tab=stream">
+            <span class="role-badge">ME · 设备工艺</span>
+            <h3>提前发现工艺漂移</h3>
+            <p>监控炉温与机台趋势波动，提前预警并直接调出维护手册。</p>
+            <span class="role-go">看实时设备流 →</span>
+          </a>
+
+          <a class="role-tile" href="/?ws=warroom">
+            <span class="role-badge">PMC · 计划物控</span>
+            <h3>算清停线与换料账</h3>
+            <p>直观对比停线损失与二供切换成本，保交付的同时少花钱。</p>
+            <span class="role-go">看成本沙盘 →</span>
+          </a>
+
+          <a class="role-tile" href="/?ws=studio">
+            <span class="role-badge">ARCH · 架构师</span>
+            <h3>可视化扩展模型</h3>
+            <p>像搭积木一样新增业务对象、指标与规则，立刻同步生效。</p>
+            <span class="role-go">进建模工坊 →</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+     * 5. Clean Closing CTA
+     * ============================================================ -->
+    <section class="cta-section">
+      <div class="container">
+        <div class="cta-box reveal">
+          <h2 class="cta-title">马上动手，跑一遍真实的良率排查演练</h2>
+          <p class="cta-desc">已内置 3 组手机产线真实案例，打开即用。</p>
+          <div class="cta-buttons">
+            <a class="btn btn-primary btn-lg" href="/?ws=warroom">进入战情指挥舱</a>
+            <a class="btn btn-secondary btn-lg" href="/?ws=runtime">进入智能问答台</a>
+            <a class="btn btn-ghost btn-lg" href="/?ws=studio">进入本体建模工坊</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="intro-footer">
+    <div class="container footer-inner">
+      <span><strong style="color:var(--ink);">DataAgent-Ontology v2.0</strong> · 手机制造动态本体与 AI 决策控制台</span>
+      <div class="footer-links">
+        <a href="/?ws=warroom">战情指挥舱</a>
+        <a href="/?ws=runtime">运行台</a>
+        <a href="/?ws=studio">建模工坊</a>
+        <a href="/docs" target="_blank" rel="noopener">API 文档</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/static/intro.js?v=2.1.0"></script>
+</body>
+</html>

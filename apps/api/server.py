@@ -77,9 +77,19 @@ class FeedbackRequest(BaseModel):
 class StreamSimRequest(BaseModel):
     fault_type: str = Field(
         default="reflow_overtemp",
-        pattern="^(none|reflow_overtemp|mounter_vacuum|fct_overcurrent)$",
+        pattern="^(none|reflow_overtemp|reflow_spc_drift|mounter_vacuum|fct_overcurrent)$",
     )
     ticks: int = Field(default=5, ge=1, le=20)
+
+
+class WarRoomTriggerRequest(BaseModel):
+    preset_id: str | None = None
+    line_id: str | None = None
+    work_order_id: str | None = None
+    station_type: str | None = None
+    date_from: str | None = None
+    date_to: str | None = None
+    auto_draft_actions: bool = True
 
 
 class StreamToggleRequest(BaseModel):
@@ -199,7 +209,7 @@ def create_app(
     @app.middleware("http")
     async def disable_static_cache(request, call_next):
         response = await call_next(request)
-        if request.url.path == "/" or request.url.path.startswith("/static/"):
+        if request.url.path in ("/", "/intro") or request.url.path.startswith("/static/"):
             response.headers["Cache-Control"] = "no-store, must-revalidate"
         return response
 
@@ -212,6 +222,13 @@ def create_app(
         if not index_path.exists():
             raise HTTPException(status_code=404, detail="Workbench frontend not found.")
         return FileResponse(index_path)
+
+    @app.get("/intro", include_in_schema=False)
+    def serve_intro() -> FileResponse:
+        intro_path: Path = WEB_DIR / "intro.html"
+        if not intro_path.exists():
+            raise HTTPException(status_code=404, detail="Product intro page not found.")
+        return FileResponse(intro_path)
 
     @app.get("/favicon.ico", include_in_schema=False)
     def serve_favicon() -> Response:
@@ -271,6 +288,7 @@ def create_app(
                 "relations": len(rt.ontology.relations),
                 "metrics": len(rt.ontology.metrics),
                 "actions": len(rt.ontology.actions),
+                "functions": len(rt.ontology.functions),
                 "pending_actions": pending_cnt,
                 "executed_actions": executed_cnt,
             },
@@ -350,6 +368,15 @@ def create_app(
     @app.post("/api/actions/{proposal_id}/reject")
     def reject_action(proposal_id: str, req: RejectRequest) -> dict[str, Any]:
         res = get_rt().action_store.reject_proposal(proposal_id, reason=req.reason, reviewer=req.reviewer)
+        if "error" in res:
+            raise HTTPException(status_code=400, detail=res["error"])
+        return res
+
+    @app.post("/api/actions/{proposal_id}/rollback")
+    def rollback_action(proposal_id: str, req: RejectRequest) -> dict[str, Any]:
+        res = get_rt().action_store.rollback_proposal(
+            proposal_id, operator=req.reviewer, reason=req.reason
+        )
         if "error" in res:
             raise HTTPException(status_code=400, detail=res["error"])
         return res
@@ -446,6 +473,72 @@ def create_app(
         if "error" in res:
             raise HTTPException(status_code=404, detail=res["error"])
         return res
+
+    # ------------------------------------------------------------------
+    # v2.0 War-Room Proactive Investigation, Data Quality & Feedback Drafts
+    # ------------------------------------------------------------------
+    @app.get("/api/dq/check")
+    def api_dq_check(scope: str = "all") -> dict[str, Any]:
+        from dataagent_ontology.data_pipeline.data_quality import run_data_quality_checks
+
+        res = run_data_quality_checks(get_rt().settings, scope=scope)
+        if "error" in res:
+            raise HTTPException(status_code=400, detail=res["error"])
+        return res
+
+    @app.get("/api/warroom/presets")
+    def api_warroom_presets() -> dict[str, Any]:
+        from dataagent_ontology.agent_core.warroom_workflow import WARROOM_PRESETS
+
+        return {"presets": list(WARROOM_PRESETS.values())}
+
+    @app.get("/api/warroom/cases")
+    def api_warroom_list_cases(limit: int = 20) -> dict[str, Any]:
+        from dataagent_ontology.agent_core.warroom_workflow import WarRoomWorkflowEngine
+
+        rt = get_rt()
+        engine = WarRoomWorkflowEngine(
+            rt.settings, rt.ontology, rt.pg_store, rt.neo4j_store, rt.rag_store, rt.action_store
+        )
+        return {"cases": engine.list_cases(limit=limit)}
+
+    @app.get("/api/warroom/cases/{case_id}")
+    def api_warroom_get_case(case_id: str) -> dict[str, Any]:
+        from dataagent_ontology.agent_core.warroom_workflow import WarRoomWorkflowEngine
+
+        rt = get_rt()
+        engine = WarRoomWorkflowEngine(
+            rt.settings, rt.ontology, rt.pg_store, rt.neo4j_store, rt.rag_store, rt.action_store
+        )
+        case = engine.get_case(case_id)
+        if not case:
+            raise HTTPException(status_code=404, detail=f"Case '{case_id}' not found.")
+        return case
+
+    @app.post("/api/warroom/trigger")
+    def api_warroom_trigger(req: WarRoomTriggerRequest) -> dict[str, Any]:
+        from dataagent_ontology.agent_core.warroom_workflow import WarRoomWorkflowEngine
+
+        rt = get_rt()
+        engine = WarRoomWorkflowEngine(
+            rt.settings, rt.ontology, rt.pg_store, rt.neo4j_store, rt.rag_store, rt.action_store
+        )
+        res = engine.run_investigation(
+            preset_id=req.preset_id,
+            line_id=req.line_id,
+            work_order_id=req.work_order_id,
+            station_type=req.station_type,
+            date_from=req.date_from,
+            date_to=req.date_to,
+            auto_draft_actions=req.auto_draft_actions,
+        )
+        if "error" in res:
+            raise HTTPException(status_code=400, detail=res["error"])
+        return res
+
+    @app.get("/api/studio/feedback-drafts")
+    def api_studio_feedback_drafts(limit: int = 30) -> dict[str, Any]:
+        return get_rt().action_store.synthesize_feedback_draft_patches(limit=limit)
 
     # ------------------------------------------------------------------
     # Ontology Studio APIs (Warehouse Schema, AI Draft, Validate, Certify, Lossless Neo4j Sync)

@@ -213,7 +213,8 @@ async function loadOverview() {
   }
   const ontEl = $("#meta-ontology");
   if (ontEl) {
-    ontEl.textContent = `${data.counts.objects}对象 · ${data.counts.relations}关系 · ${data.counts.metrics}指标`;
+    const fnCount = data.counts.functions ?? 0;
+    ontEl.textContent = `${data.counts.objects}对象 · ${data.counts.relations}关系 · ${data.counts.metrics}指标 · ${fnCount}函数`;
   }
   const actionCountEl = $("#tab-action-count");
   if (actionCountEl) {
@@ -472,6 +473,7 @@ function renderActionCardHtml(p, inline = false) {
     PENDING_CONFIRMATION: { cls: "badge-amber", text: "待人工确认" },
     EXECUTED: { cls: "badge-green", text: "已双库写回" },
     REJECTED: { cls: "badge-red", text: "已驳回" },
+    ROLLED_BACK: { cls: "badge-blue", text: "已补偿回滚" },
   };
   const st = statusMap[p.status] || { cls: "badge-blue", text: p.status };
   const cardCls = p.status === "EXECUTED" ? "executed" : p.status === "REJECTED" ? "rejected" : "";
@@ -480,6 +482,11 @@ function renderActionCardHtml(p, inline = false) {
       ? `<div class="action-btns">
            <button class="btn-approve" data-approve="${esc(p.proposal_id)}">✓ 批准并双库写回</button>
            <button class="btn-reject" data-reject="${esc(p.proposal_id)}">✕ 驳回提案</button>
+         </div>`
+      : p.status === "EXECUTED"
+      ? `<div class="action-btns" style="justify-content:space-between;align-items:center;">
+           <span class="muted">审批人：${esc(p.reviewed_by || "-")} · ${esc(p.review_note || "-")}</span>
+           <button class="btn-rollback" data-rollback="${esc(p.proposal_id)}">↩ 补偿回滚</button>
          </div>`
       : `<div class="muted" style="margin-top:6px;">审批人：${esc(p.reviewed_by || "-")} · 备注：${esc(p.review_note || "-")}</div>`;
 
@@ -498,7 +505,7 @@ function renderActionCardHtml(p, inline = false) {
     </div>`;
 }
 
-function bindActionButtons(root) {
+function bindActionButtons(root, onMutated = null) {
   root.querySelectorAll("[data-approve]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const pid = btn.dataset.approve;
@@ -512,17 +519,41 @@ function bindActionButtons(root) {
       if (res.ok) {
         const data = await res.json();
         await Promise.all([loadOverview(), loadGraph(), loadActions()]);
+        if (typeof onMutated === "function") await onMutated();
         showToast(`提案 ${pid} 已审批并完成 PG + Neo4j 双库写回`);
         const card = btn.closest("[data-proposal-card]");
         if (card && card.classList.contains("inline-action-card")) {
           card.classList.add("executed");
-          card.querySelector(".action-btns").innerHTML = `<span class="kpi-badge badge-green">✓ 已执行 PG + Neo4j 原子写回 (${esc(data.execution_result.quarantine_id || data.execution_result.ticket_id || "OK")})</span>`;
+          card.querySelector(".action-btns").innerHTML = `<span class="kpi-badge badge-green">✓ 已执行 PG + Neo4j 原子写回 (${esc(data.execution_result.quarantine_id || data.execution_result.ticket_id || data.execution_result.hold_id || data.execution_result.lock_id || data.execution_result.switch_id || "OK")})</span>`;
         }
       } else {
         const err = await res.json();
         showToast(`审批失败: ${err.detail}`, "error");
         btn.disabled = false;
         btn.textContent = "✓ 批准并双库写回";
+      }
+    });
+  });
+
+  root.querySelectorAll("[data-rollback]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const pid = btn.dataset.rollback;
+      btn.disabled = true;
+      btn.textContent = "回滚中...";
+      const res = await fetch(`/api/actions/${pid}/rollback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reviewer: "Workbench-Engineer", reason: "Compensating rollback in UI" }),
+      });
+      if (res.ok) {
+        await Promise.all([loadOverview(), loadGraph(), loadActions()]);
+        if (typeof onMutated === "function") await onMutated();
+        showToast(`提案 ${pid} 已执行双库补偿回滚并还原至执行前状态`);
+      } else {
+        const err = await res.json();
+        showToast(`回滚失败: ${err.detail}`, "error");
+        btn.disabled = false;
+        btn.textContent = "↩ 补偿回滚";
       }
     });
   });
@@ -551,6 +582,7 @@ function bindActionButtons(root) {
         if (res.ok) {
           showToast(`提案 ${pid} 已驳回`);
           await Promise.all([loadOverview(), loadActions()]);
+          if (typeof onMutated === "function") await onMutated();
         } else {
           const err = await res.json();
           showToast(`驳回失败: ${err.detail}`, "error");
@@ -1129,6 +1161,8 @@ async function loadStudioOntology({ silent = false, preserveDraft = false } = {}
       metrics_meta: data.metrics_meta || {},
       raw_yaml: data.raw_yaml || {},
     };
+    studio.functions = data.functions || [];
+    studio.actions = data.actions || [];
     const certifiedObjects = (data.objects || []).map(cleanObjectForApi);
     const certifiedRelations = (data.relations || []).map(cleanRelationForApi);
     const certifiedMetrics = (data.metrics || []).map(cleanMetricForApi);
@@ -1921,6 +1955,9 @@ function renderStudioRightPanel() {
   if (studio.rightView === "inspector") renderStudioInspector();
   else if (studio.rightView === "drafts") renderStudioDrafts();
   else if (studio.rightView === "validate") renderStudioValidate();
+  else if (studio.rightView === "evolution" && window.StudioV2UI) {
+    window.StudioV2UI.renderEvolutionTab(studio);
+  }
 }
 
 /* ---------- Create New Items (Draft Only) ---------- */
@@ -3660,7 +3697,7 @@ async function ensureStudioLoaded() {
 }
 
 function switchWorkspace(wsName) {
-  const target = wsName === "studio" ? "studio" : "runtime";
+  const target = wsName === "studio" ? "studio" : wsName === "warroom" ? "warroom" : "runtime";
   state.activeWorkspace = target;
 
   $$(".primary-nav-btn").forEach((btn) => {
@@ -3669,10 +3706,13 @@ function switchWorkspace(wsName) {
     btn.setAttribute("aria-selected", active ? "true" : "false");
   });
 
+  $("#workspace-warroom")?.classList.toggle("active", target === "warroom");
   $("#workspace-runtime")?.classList.toggle("active", target === "runtime");
   $("#tab-studio")?.classList.toggle("active", target === "studio");
 
-  if (target === "studio") {
+  if (target === "warroom") {
+    window.WarRoomUI?.ensureLoaded();
+  } else if (target === "studio") {
     requestAnimationFrame(() => {
       applyStudioSplitLayout({ rerenderCanvas: false });
       ensureStudioLoaded().then(() => {
@@ -3681,6 +3721,9 @@ function switchWorkspace(wsName) {
           studio.canvasAutoFitted = true;
         }
         renderStudioCanvas();
+        if (studio.rightView === "evolution") {
+          window.StudioV2UI?.renderEvolutionTab(studio);
+        }
       });
     });
   } else {
@@ -3874,6 +3917,17 @@ async function init() {
     loadTraces(),
     loadStudioOntology({ silent: true }),
   ]);
+
+  // Deep-link support from /intro landing page (/?ws=warroom|runtime|studio&tab=actions|stream|...)
+  const params = new URLSearchParams(window.location.search);
+  const wsParam = params.get("ws");
+  const tabParam = params.get("tab");
+  if (wsParam && ["warroom", "runtime", "studio"].includes(wsParam)) {
+    switchWorkspace(wsParam);
+  }
+  if (tabParam && ["graph", "actions", "stream", "evals", "traces"].includes(tabParam)) {
+    switchTab(tabParam);
+  }
 }
 
 window.addEventListener("DOMContentLoaded", init);

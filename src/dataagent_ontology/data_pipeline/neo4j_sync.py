@@ -45,6 +45,8 @@ def run_neo4j_sync(settings: Settings) -> dict:
     with psycopg.connect(settings.postgres_dsn) as pg_conn:
         lines = _fetch_gold(pg_conn, "SELECT * FROM gold.dim_production_line")
         machines = _fetch_gold(pg_conn, "SELECT * FROM gold.dim_machine")
+        fixture_slots = _fetch_gold(pg_conn, "SELECT * FROM gold.dim_fixture_slot")
+        placement_heads = _fetch_gold(pg_conn, "SELECT * FROM gold.dim_placement_head")
         alarms = _fetch_gold(pg_conn, "SELECT * FROM gold.dim_alarm_code")
         failures = _fetch_gold(pg_conn, "SELECT * FROM gold.dim_failure_mode")
         parts = _fetch_gold(pg_conn, "SELECT * FROM gold.dim_part_master")
@@ -176,6 +178,34 @@ def run_neo4j_sync(settings: Settings) -> dict:
                 rows=work_orders,
             )
 
+            # v2.0 4M1E Equipment Sub-Components (Polyglot Persistence: 10k+ UnitSN stay in PG Gold)
+            session.run(
+                """
+                UNWIND $rows AS row
+                MERGE (n:FixtureSlot {fixture_id: row.fixture_id})
+                SET n.fixture_name      = row.fixture_name,
+                    n.machine_id        = row.machine_id,
+                    n.slot_no           = row.slot_no,
+                    n.fixture_type      = row.fixture_type,
+                    n.probe_cycle_count = row.probe_cycle_count,
+                    n.status            = row.status
+                """,
+                rows=fixture_slots,
+            )
+
+            session.run(
+                """
+                UNWIND $rows AS row
+                MERGE (n:PlacementHead {head_id: row.head_id})
+                SET n.machine_id   = row.machine_id,
+                    n.nozzle_model = row.nozzle_model,
+                    n.feeder_slot  = row.feeder_slot,
+                    n.head_seq     = row.head_seq,
+                    n.status       = row.status
+                """,
+                rows=placement_heads,
+            )
+
             # 4. Upsert 12 Ontology Relationship Types
             # (1) HAS_MACHINE
             session.run(
@@ -304,17 +334,42 @@ def run_neo4j_sync(settings: Settings) -> dict:
                 rows=work_orders,
             )
 
-            # (12) SUSPECTED_CAUSE_OF (MaterialLot -> FailureMode)
+            # (12) SUSPECTED_CAUSE_OF (empty on seed in v2.0 — written only dynamically after 4M1E attribution)
+            if suspected_lots:
+                session.run(
+                    """
+                    UNWIND $rows AS row
+                    MATCH (lot:MaterialLot {lot_id: row.lot_id})
+                    MATCH (f:FailureMode {failure_mode_id: row.failure_mode_id})
+                    MERGE (lot)-[r:SUSPECTED_CAUSE_OF]->(f)
+                    SET r.defect_rate_delta = row.defect_rate_delta,
+                        r.status            = row.status
+                    """,
+                    rows=suspected_lots,
+                )
+
+            # (13) MOUNTED_ON (FixtureSlot -> Machine)
             session.run(
                 """
                 UNWIND $rows AS row
-                MATCH (lot:MaterialLot {lot_id: row.lot_id})
-                MATCH (f:FailureMode {failure_mode_id: row.failure_mode_id})
-                MERGE (lot)-[r:SUSPECTED_CAUSE_OF]->(f)
-                SET r.defect_rate_delta = row.defect_rate_delta,
-                    r.status            = row.status
+                MATCH (f:FixtureSlot {fixture_id: row.fixture_id})
+                MATCH (m:Machine {machine_id: row.machine_id})
+                MERGE (f)-[r:MOUNTED_ON]->(m)
+                SET r.slot_no = row.slot_no
                 """,
-                rows=suspected_lots,
+                rows=fixture_slots,
+            )
+
+            # (14) EQUIPPED_WITH (Machine -> PlacementHead)
+            session.run(
+                """
+                UNWIND $rows AS row
+                MATCH (m:Machine {machine_id: row.machine_id})
+                MATCH (h:PlacementHead {head_id: row.head_id})
+                MERGE (m)-[r:EQUIPPED_WITH]->(h)
+                SET r.head_seq = row.head_seq
+                """,
+                rows=placement_heads,
             )
 
             # Collect graph stats

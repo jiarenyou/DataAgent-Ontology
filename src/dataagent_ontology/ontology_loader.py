@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import Any, Literal
 
 import sqlglot
 import yaml
@@ -155,6 +156,9 @@ class MetricDef(BaseModel):
     mandatory_filters: list[str] = Field(min_length=1)
     allowed_dimensions: list[str] = Field(min_length=1)
     pitfall_note: str
+    metric_type: Literal["atomic", "derived"] = "atomic"
+    derived_expression: str | None = None
+    component_metrics: list[dict[str, Any]] = Field(default_factory=list)
 
     @field_validator("name")
     @classmethod
@@ -212,12 +216,60 @@ class ActionDef(BaseModel):
     requires_human_confirmation: bool = True
     description: str
     parameters: list[ActionParamDef] = Field(min_length=1)
+    preconditions: list[str] = Field(default_factory=list)
+    side_effects: list[str] = Field(default_factory=list)
+    rollback_supported: bool = True
 
 
 class ActionsFile(BaseModel):
     version: str
     description: str
     actions: list[ActionDef] = Field(default_factory=list)
+
+
+class FunctionParamDef(BaseModel):
+    name: str
+    type: str
+    required: bool = False
+    description: str = ""
+    enum: list[str] | None = None
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: str) -> str:
+        return validate_safe_identifier(v, "FunctionParamDef.name")
+
+
+class FunctionDef(BaseModel):
+    name: str
+    display_name: str
+    category: str
+    phase: str = "v2.0"
+    entrypoint: str
+    description: str
+    target_objects: list[str] = Field(default_factory=list)
+    parameters: list[FunctionParamDef] = Field(default_factory=list)
+    returns_summary: str = ""
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: str) -> str:
+        return validate_safe_identifier(v, "FunctionDef.name")
+
+
+class FunctionsFile(BaseModel):
+    version: str
+    description: str
+    functions: list[FunctionDef] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_unique_names(self) -> FunctionsFile:
+        seen: set[str] = set()
+        for fn in self.functions:
+            if fn.name in seen:
+                raise ValueError(f"Duplicate function name '{fn.name}'")
+            seen.add(fn.name)
+        return self
 
 
 class OntologyRegistry(BaseModel):
@@ -230,6 +282,7 @@ class OntologyRegistry(BaseModel):
     relations: dict[str, RelationDef]
     metrics: dict[str, MetricDef]
     actions: dict[str, ActionDef]
+    functions: dict[str, FunctionDef] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def validate_cross_references(self) -> OntologyRegistry:
@@ -248,6 +301,24 @@ class OntologyRegistry(BaseModel):
                 raise ValueError(
                     f"Action '{act.name}' references unknown target_object '{act.target_object}'"
                 )
+        for fn in self.functions.values():
+            for obj_name in fn.target_objects:
+                if obj_name not in object_names:
+                    raise ValueError(
+                        f"Function '{fn.name}' references unknown target_object '{obj_name}'"
+                    )
+        for metric in self.metrics.values():
+            if metric.metric_type == "derived":
+                if not metric.derived_expression or not metric.component_metrics:
+                    raise ValueError(
+                        f"Derived metric '{metric.name}' must define both derived_expression and component_metrics"
+                    )
+                for comp in metric.component_metrics:
+                    ref_name = comp.get("metric_name")
+                    if ref_name not in self.metrics:
+                        raise ValueError(
+                            f"Derived metric '{metric.name}' references unknown component metric '{ref_name}'"
+                        )
         return self
 
 
@@ -257,11 +328,17 @@ def _read_yaml(path: Path) -> dict:
 
 
 def load_ontology(ontology_dir: Path = ONTOLOGY_DIR) -> OntologyRegistry:
-    """Load and strictly validate all four ontology YAML files."""
+    """Load and strictly validate ontology YAML files (objects, relations, metrics, actions, optional functions)."""
     objects_file = ObjectsFile.model_validate(_read_yaml(ontology_dir / "objects.yaml"))
     relations_file = RelationsFile.model_validate(_read_yaml(ontology_dir / "relations.yaml"))
     metrics_file = MetricsFile.model_validate(_read_yaml(ontology_dir / "metrics.yaml"))
     actions_file = ActionsFile.model_validate(_read_yaml(ontology_dir / "actions.yaml"))
+
+    functions_path = ontology_dir / "functions.yaml"
+    functions_map: dict[str, FunctionDef] = {}
+    if functions_path.exists():
+        functions_file = FunctionsFile.model_validate(_read_yaml(functions_path))
+        functions_map = {fn.name: fn for fn in functions_file.functions}
 
     return OntologyRegistry(
         domain=objects_file.domain,
@@ -271,6 +348,7 @@ def load_ontology(ontology_dir: Path = ONTOLOGY_DIR) -> OntologyRegistry:
         relations={r.name: r for r in relations_file.relations},
         metrics={m.name: m for m in metrics_file.metrics},
         actions={a.name: a for a in actions_file.actions},
+        functions=functions_map,
     )
 
 
@@ -282,5 +360,6 @@ if __name__ == "__main__":
         f"     Relations ({len(registry.relations)}): {', '.join(registry.relations)}\n"
         f"     Metrics   ({len(registry.metrics)}): {', '.join(registry.metrics)}\n"
         f"     Actions   ({len(registry.actions)}): {', '.join(registry.actions)}\n"
+        f"     Functions ({len(registry.functions)}): {', '.join(registry.functions)}\n"
         f"     Max Graph Hops: {registry.max_traversal_hops}"
     )

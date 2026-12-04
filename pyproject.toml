@@ -1,7 +1,7 @@
 [project]
 name = "dataagent-ontology"
-version = "1.2.0"
-description = "Smartphone manufacturing Data + Ontology Agent: Medallion PG, Neo4j, Multi-Modal Hybrid GraphRAG, Redpanda/Flink Real-Time Streaming, Kinetic Actions, MCP Server, and Workbench."
+version = "2.0.0"
+description = "Smartphone manufacturing Data + Ontology + AI v2.0: Dynamic OSDK, 10k-SN 4M1E Causal Engine, What-If Sandbox, Stateful SPC, Proactive War-Room Agent + Fact Verifier, 3-Way Hybrid GraphRAG, Kinetic Actions v2 with Rollback, and 3-Workspace Foundry Workbench."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

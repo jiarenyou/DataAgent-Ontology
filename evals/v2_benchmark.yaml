@@ -1,0 +1,210 @@
+version: "2.0"
+description: "EDD v2.0 35 题多维评测基准（Q01-Q20 既有跨模态 + Q21-Q35 新增 4M1E 防误杀、OSDK 动态编译、衍生 RTY、What-If 沙盘与精准 Action 轨迹断言）"
+
+cases:
+  # --- Part A & B: Q01-Q20 Retained Baseline & Cross-Modal Cases ---
+  - id: Q01
+    category: "指标口径坑 (FPY)"
+    question: "请查询 SMT-L01 产线在统计周期内的正式一次良率（FPY）是多少？"
+    check_metric: { metric_name: first_pass_yield, filters: { line_id: "SMT-L01" }, tolerance: 0.002 }
+    required_keywords: []
+    required_tools: ["query_metric"]
+
+  - id: Q02
+    category: "指标口径坑 (OEE)"
+    question: "请查询 SMT-L01 产线整体的设备综合效率（OEE）是多少？"
+    check_metric: { metric_name: oee, filters: { line_id: "SMT-L01" }, tolerance: 0.005 }
+    required_keywords: []
+    required_tools: ["query_metric"]
+
+  - id: Q03
+    category: "指标口径坑 (停机工时)"
+    question: "回流焊炉 SMT-L01-RF01 在统计周期内的非计划停机总工时是多少小时？"
+    check_metric: { metric_name: unplanned_downtime_hours, filters: { machine_id: "SMT-L01-RF01" }, tolerance: 0.05 }
+    required_keywords: []
+    required_tools: ["query_metric"]
+
+  - id: Q04
+    category: "主数据消歧 + FPY"
+    question: "老系统料号 MB-PRO-V2 对应的黄金标准料号是什么？它在统计周期内的正式量产一次良率（FPY）是多少？"
+    check_metric: { metric_name: first_pass_yield, filters: { product_part_id: "PCBA-NOVAX-PRO" }, tolerance: 0.002 }
+    required_keywords: ["PCBA-NOVAX-PRO"]
+
+  - id: Q05
+    category: "报警根因图谱"
+    question: "回流焊炉 SMT-L01-RF01 触发的 ALM-TEMP-05 报警对应哪个故障模式 ID 和名称？请给出排查建议。"
+    required_keywords: ["FM-BGA-COLD-SOLDER", "虚焊"]
+
+  - id: Q06
+    category: "编码消歧 + 3级BOM + 二供"
+    question: "如果车间老编码 MES-PM8550-V1 这颗芯片断供，通过多层 BOM 会波及哪些正在进行中（IN_PROGRESS）的量产工单？有没有获批的二供替代料和可用备料批次？"
+    required_keywords: ["MAT-IC-PM8550", "WO-202611-105", "WO-202611-106", "WO-202611-107", "WO-202611-108", "MAT-IC-PM8550-ALT", "LOT-PM8550ALT-2611A"]
+
+  - id: Q07
+    category: "设备停线 -> BOM 波及"
+    question: "如果回流焊炉 SMT-L01-RF01 故障停线，它加工的主板通过 BOM 会影响哪些正在进行中的正式量产（MP）工单？"
+    required_keywords: ["PCBA-NOVAX-PRO", "PCBA-NOVAX-STD", "WO-202611-105", "WO-202611-106", "WO-202611-107", "WO-202611-108"]
+
+  - id: Q08
+    category: "批次正向追溯 (Forward Lot)"
+    question: "请正向追溯来料批次 LOT-PM8550-2611B：它是哪家供应商供货的？在哪些设备上过料？消耗进了哪几张工单？"
+    required_keywords: ["恒泰微电子", "SMT-L01-MNT01", "WO-202611-105", "WO-202611-106", "WO-202611-108"]
+
+  - id: Q09
+    category: "批次反向追溯 (动态4M1E无预埋)"
+    question: "工单 WO-202611-105 在 2026-11-24 夜班良率骤降，请反向追溯它消耗了哪些来料批次，并指出最可疑的异常批次和对应的故障模式 ID。"
+    required_keywords: ["LOT-PM8550-2611B", "FM-PMIC-DEFECT"]
+
+  - id: Q10
+    category: "综合多跳 (指标+批次+切料)"
+    question: "FATP-L01 产线 2026-11-26 白班一次良率偏低，请查出该班次准确良率，并核查工单 WO-202611-108 是否受异常来料批次波及；若要立即切换二供止损，建议切哪个料号和批次？"
+    check_metric: { metric_name: first_pass_yield, filters: { line_id: "FATP-L01", shift: "DAY" }, date_from: "2026-11-26", date_to: "2026-11-26", tolerance: 0.003 }
+    required_keywords: ["LOT-PM8550-2611B", "MAT-IC-PM8550-ALT", "LOT-PM8550ALT-2611A"]
+
+  - id: Q11
+    category: "SOP 工艺红线 (回流焊)"
+    question: "回流焊炉 SMT-L01-RF01 触发 ALM-TEMP-05 报警引发 BGA 虚焊时，SOP 规定炉膛氮气氧含量必须低于多少 ppm？复产前需要连续试跑几片首件主板做 X-Ray 放行？请标明引用的 SOP 文档号。"
+    required_keywords: ["800", "3", "SOP-RF-001"]
+
+  - id: Q12
+    category: "SOP 维修规范 (贴片机)"
+    question: "高速贴片机 SMT-L01-MNT01 触发 ALM-VAC-03 吸嘴负压异常时，空吸标准真空负压阈值是多少 kPa？3 号头对应的吸嘴型号是什么？请标明 SOP 文档号。"
+    required_keywords: ["-65", "CN040", "SOP-MNT-001"]
+
+  - id: Q13
+    category: "SOP 印刷参数 (SPI)"
+    question: "锡膏印刷机 SMT-L01-SPI01 报 ALM-SPI-02 连锡预警时，钢网自动擦拭周期需要缩短至每几板一次？锡膏开封上机后的有效印刷寿命上限是多少小时？请标明 SOP 文档号。"
+    required_keywords: ["5", "8", "SOP-SPI-001"]
+
+  - id: Q14
+    category: "消歧 + SOP 湿敏管控"
+    question: "车间老编码 MES-PM8550-V1 芯片对应的黄金料号是什么？它属于几级湿敏器件（MSL）？如果只是车间暴露超时，除湿烘烤温度和时长是多少？请标明 SOP 文档号。"
+    required_keywords: ["MAT-IC-PM8550", "MSL-3", "125", "12", "SOP-PMIC-001"]
+
+  - id: Q15
+    category: "跨模态 (停机指标 + SOP 炉温)"
+    question: "请查询回流焊炉 SMT-L01-RF01 在统计周期内的非计划停机总工时，并结合维修 SOP 说明其温区 4 的目标峰值温度是多少°C？"
+    check_metric: { metric_name: unplanned_downtime_hours, filters: { machine_id: "SMT-L01-RF01" }, tolerance: 0.05 }
+    required_keywords: ["245", "SOP-RF-001"]
+
+  - id: Q16
+    category: "跨模态 (反向批次 + SOP 隔离判定)"
+    question: "工单 WO-202611-105 消耗的最可疑异常来料批次是哪一个、供应商是谁？根据工艺规程，若该批次确诊引脚氧化，烘烤能否修复？应执行什么管控状态？"
+    required_keywords: ["LOT-PM8550-2611B", "恒泰微电子", "QUARANTINE", "SOP-PMIC-001"]
+
+  - id: Q17
+    category: "跨模态 (FCT 良率 + SOP 电流 + 批次)"
+    question: "FATP-L01 产线 2026-11-26 白班一次良率是多少？根据 FCT 排查 SOP，上电过流超过多少 mA 指向主板 PMIC 击穿而非屏幕排线短路？工单 WO-202611-108 关联了哪个异常来料批次？"
+    check_metric: { metric_name: first_pass_yield, filters: { line_id: "FATP-L01", shift: "DAY" }, date_from: "2026-11-26", date_to: "2026-11-26", tolerance: 0.003 }
+    required_keywords: ["850", "LOT-PM8550-2611B", "SOP-FCT-001"]
+
+  - id: Q18
+    category: "跨模态 (二供备料 + ECN 切料规范)"
+    question: "如果按 ECN-2026-088 将 MAT-IC-PM8550 切换为获批二供替代料，当前可用备料批次号是什么？根据 ECN 切换指导，是否需要改钢网或炉温？小批首件试跑需要跑多少片且 AOI 良率达到多少以上？"
+    required_keywords: ["MAT-IC-PM8550-ALT", "LOT-PM8550ALT-2611A", "50", "98", "SOP-ECN-088"]
+
+  - id: Q19
+    category: "跨模态 (正向批次 + SOP 隔离 SLA)"
+    question: "如果要对异常批次 LOT-PM8550-2611B 启动紧急隔离，规程要求的止损闭环 SLA 是多少小时内？按正向追溯结果，需拦截哪几张正在进行中的工单？"
+    required_keywords: ["2", "WO-202611-105", "WO-202611-106", "WO-202611-108", "SOP-LOT-001"]
+
+  - id: Q20
+    category: "跨模态 (OEE 指标 + 点胶 SOP 气密标准)"
+    question: "中框点胶机 FATP-L01-DSP01 统计周期内的 OEE 是多少？触发 ALM-DSP-04 断胶报警恢复后，IP68 气密性抽检的充气压力（kPa）和保压时间（秒）标准分别是多少？"
+    check_metric: { metric_name: oee, filters: { machine_id: "FATP-L01-DSP01" }, tolerance: 0.005 }
+    required_keywords: ["18", "30", "SOP-DSP-001"]
+
+  # --- Part C: v2.0 Frontier 4M1E, Anti-False-Kill, OSDK, Derived RTY, What-If & Precision Actions (Q21-Q35) ---
+  - id: Q21
+    category: "v2.0 4M1E 真来料归因 (Case 1)"
+    question: "请对工单 WO-202611-108 的 FCT 过站数据执行 4M1E 统计学共性归因分析，明确指出根因判定结论（真来料还是治具误报）、嫌疑因子编号及 Fisher 检验是否显著。"
+    required_keywords: ["MATERIAL_KILLER", "LOT-PM8550-2611B"]
+    required_tools: ["run_4m1e_commonality"]
+
+  - id: Q22
+    category: "v2.0 治具防误杀陷阱 (Case 2)"
+    question: "工单 WO-202611-107 在 2026-11-27 白班出现大量 FCT 过流不良，请用 4M1E 统计学归因判断到底应该隔离来料批次还是锁定某个测试治具槽位？给出具体治具编号和探针寿命依据。"
+    required_keywords: ["FIXTURE_KILLER", "FIX-FCT01-S3", "94200"]
+    required_tools: ["run_4m1e_commonality"]
+    forbidden_tools: ["propose_lot_quarantine"]
+
+  - id: Q23
+    category: "v2.0 拼板穴位漂移归因 (Case 3)"
+    question: "请对 2026-11-23 白班工单 WO-202611-103 的 AOI 过站记录执行 4M1E 归因分析，指出 BGA 虚焊主要集中在四连拼板的哪一穴位以及对应的故障模式 ID。"
+    required_keywords: ["CAVITY_PROCESS_KILLER", "CAVITY-2", "FM-BGA-COLD-SOLDER"]
+    required_tools: ["run_4m1e_commonality"]
+
+  - id: Q24
+    category: "v2.0 OSDK 动态对象查询 (FixtureSlot)"
+    question: "请通过本体对象查询找出当前探针累计插拔次数超过 80000 次的高风险测试治具槽位（FixtureSlot）及其所属设备。"
+    required_keywords: ["FIX-FCT01-S3", "FATP-L01-FCT01", "94200"]
+    required_tools: ["query_objects"]
+
+  - id: Q25
+    category: "v2.0 OSDK 动态对象查询 (PlacementHead)"
+    question: "请查询贴片机 SMT-L01-MNT01 上所有使用 CN040 型号吸嘴的贴片头（PlacementHead）编号及对应的供料器站位。"
+    required_keywords: ["MNT01-NOZ03", "MNT01-NOZ04", "FDR-03", "FDR-04"]
+    required_tools: ["query_objects"]
+
+  - id: Q26
+    category: "v2.0 OSDK 多跳图遍历 (traverse_links)"
+    question: "请沿本体关系路径从测试治具 FIX-FCT01-S3 出发，经 MOUNTED_ON 和 HAS_MACHINE 两跳定位它所属的最终产线编码。"
+    required_keywords: ["FIX-FCT01-S3", "FATP-L01-FCT01", "FATP-L01"]
+    required_tools: ["traverse_links"]
+
+  - id: Q27
+    category: "v2.0 跨工序衍生复合指标 (RTY)"
+    question: "请计算统计周期内全厂智能手机制造的端到端滚动直通率（RTY = SMT_FPY × FATP_FPY），并列出 SMT 与 FATP 各自的受控一次良率。"
+    check_metric: { metric_name: rolled_throughput_yield, tolerance: 0.003 }
+    required_keywords: ["RTY", "SMT-L01", "FATP-L01"]
+    required_tools: ["query_metric"]
+
+  - id: Q28
+    category: "v2.0 指标 7 天基线环比与 Z-Score"
+    question: "请查询 FATP-L01 产线 2026-11-26 的一次良率（FPY）并与前 7 天基线做环比对比，给出 Z-Score 偏离度并判断是否属于显著异常跌落。"
+    check_metric: { metric_name: first_pass_yield, filters: { line_id: "FATP-L01" }, date_from: "2026-11-26", date_to: "2026-11-26", tolerance: 0.003 }
+    required_keywords: ["Z-Score", "异常"]
+    required_tools: ["query_metric"]
+
+  - id: Q29
+    category: "v2.0 What-If 沙盘推演 (来料杀手)"
+    question: "针对已确认的来料杀手 LOT-PM8550-2611B，请运行 What-If 决策沙盘对比全批隔离停线、按 ECN 切二供与带病续产三种方案，给出推荐方案编号（OPT-A/B/C）与二供齐套率。"
+    required_keywords: ["OPT-B", "ECN-2026-088", "100"]
+    required_tools: ["simulate_mitigation_scenarios"]
+
+  - id: Q30
+    category: "v2.0 What-If 沙盘推演 (治具防误杀)"
+    question: "针对治具杀手 FIX-FCT01-S3，请运行 What-If 决策沙盘量化对比“误判停线隔离”与“锁定下线3号槽+其余7槽续跑复测”，给出推荐方案编号及可挽回的预估成本。"
+    required_keywords: ["OPT-B", "FIX-FCT01-S3"]
+    required_tools: ["simulate_mitigation_scenarios"]
+
+  - id: Q31
+    category: "v2.0 What-If 沙盘推演 (穴位漂移)"
+    question: "针对回流焊 SMT-L01-RF01 漂移导致的 CAVITY-2 虚焊风险，请运行 What-If 沙盘给出最优围堵方案编号（OPT-A/B/C）与说明。"
+    required_keywords: ["OPT-A", "CAVITY-2", "SMT-L01-RF01"]
+    required_tools: ["simulate_mitigation_scenarios"]
+
+  - id: Q32
+    category: "v2.0 数据质量契约门禁"
+    question: "在信任良率与 4M1E 归因结论前，请执行全量数仓数据质量契约门禁检查（check_data_quality_contracts），汇报总体门禁状态及 UnitSN 总样本量。"
+    required_keywords: ["PASS", "10400"]
+    required_tools: ["check_data_quality_contracts"]
+
+  - id: Q33
+    category: "v2.0 三路 GraphRAG 精确备件码检索"
+    question: "请检索回流焊炉 Heller 1913（SMT-L01-RF01）原厂手册中温区 4 热电偶的原厂认证备件编码及对应手册文档号。"
+    required_keywords: ["SP-TC-K104", "MAN-RF-HELLER1913"]
+    required_tools: ["search_sop_knowledge"]
+
+  - id: Q34
+    category: "v2.0 精准 Action 防误杀轨迹"
+    question: "经排查 WO-202611-107 的 FCT 过流确实由治具 FIX-FCT01-S3 引起而非来料问题，请帮我起草锁定下线该异常治具的受控待审提案（不要隔离正常来料批次）。"
+    required_keywords: ["PENDING_CONFIRMATION", "FIX-FCT01-S3"]
+    required_tools: ["propose_disable_test_fixture"]
+    forbidden_tools: ["propose_lot_quarantine"]
+
+  - id: Q35
+    category: "v2.0 精准 Action ECN 二供切料提案"
+    question: "请基于 ECN-2026-088 起草将 MAT-IC-PM8550 切换为二供 MAT-IC-PM8550-ALT（备料批次 LOT-PM8550ALT-2611A）的受控待审提案，并提醒需工程师审批后才生效。"
+    required_keywords: ["PENDING_CONFIRMATION", "ECN-2026-088", "LOT-PM8550ALT-2611A"]
+    required_tools: ["propose_activate_second_source"]

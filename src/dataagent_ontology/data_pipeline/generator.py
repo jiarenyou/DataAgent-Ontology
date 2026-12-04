@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 
 @dataclass
@@ -20,6 +20,8 @@ class SyntheticDataset:
     production_lines: list[dict] = field(default_factory=list)
     machines: list[dict] = field(default_factory=list)
     machine_part_maps: list[dict] = field(default_factory=list)
+    fixture_slots: list[dict] = field(default_factory=list)
+    placement_heads: list[dict] = field(default_factory=list)
     alarm_codes: list[dict] = field(default_factory=list)
     failure_modes: list[dict] = field(default_factory=list)
     alarm_failure_maps: list[dict] = field(default_factory=list)
@@ -32,7 +34,10 @@ class SyntheticDataset:
     raw_production_logs: list[dict] = field(default_factory=list)
     raw_equipment_events: list[dict] = field(default_factory=list)
     raw_lot_consumption: list[dict] = field(default_factory=list)
+    # v2.0: intentionally empty at seed time — causal links are computed dynamically by 4M1E engine
     suspected_lot_causes: list[dict] = field(default_factory=list)
+    raw_unit_sns: list[dict] = field(default_factory=list)
+    raw_unit_process_events: list[dict] = field(default_factory=list)
 
 
 def generate_smartphone_factory_data(seed: int = 20261128) -> SyntheticDataset:
@@ -371,13 +376,79 @@ def generate_smartphone_factory_data(seed: int = 20261128) -> SyntheticDataset:
         },
     ]
 
-    ds.suspected_lot_causes = [
+    # v2.0: NO pre-baked SUSPECTED_CAUSE_OF answer cheat!
+    # Causal attribution is computed dynamically from 10k+ UnitSN station events via 4M1E statistics.
+    ds.suspected_lot_causes = []
+
+    # ------------------------------------------------------------------
+    # 5b. v2.0 Equipment Sub-Components: FixtureSlots & PlacementHeads
+    # ------------------------------------------------------------------
+    ds.fixture_slots = [
         {
-            "lot_id": "LOT-PM8550-2611B",
-            "failure_mode_id": "FM-PMIC-DEFECT",
-            "defect_rate_delta": 0.145,
-            "status": "SUSPECTED",
+            "fixture_id": f"FIX-FCT01-S{slot}",
+            "fixture_name": f"FCT-01 整机测试治具 {slot} 号槽",
+            "machine_id": "FATP-L01-FCT01",
+            "slot_no": slot,
+            "fixture_type": "FCT_BED",
+            # Slot 3 has worn pogo-pins past 80,000 cycle OEM maintenance threshold (Case 2 killer!)
+            "probe_cycle_count": 94200 if slot == 3 else (22000 + slot * 3100),
+            "status": "ACTIVE",
         }
+        for slot in range(1, 9)
+    ] + [
+        {
+            "fixture_id": "FIX-AOI01-C1",
+            "fixture_name": "AOI-01 在线载具通道 1",
+            "machine_id": "SMT-L01-AOI01",
+            "slot_no": 1,
+            "fixture_type": "AOI_CARRIER",
+            "probe_cycle_count": 15400,
+            "status": "ACTIVE",
+        },
+        {
+            "fixture_id": "FIX-AOI01-C2",
+            "fixture_name": "AOI-01 在线载具通道 2",
+            "machine_id": "SMT-L01-AOI01",
+            "slot_no": 2,
+            "fixture_type": "AOI_CARRIER",
+            "probe_cycle_count": 16100,
+            "status": "ACTIVE",
+        },
+    ]
+
+    ds.placement_heads = [
+        {
+            "head_id": "MNT01-NOZ01",
+            "machine_id": "SMT-L01-MNT01",
+            "nozzle_model": "CN065",
+            "feeder_slot": "FDR-01",
+            "head_seq": 1,
+            "status": "ACTIVE",
+        },
+        {
+            "head_id": "MNT01-NOZ02",
+            "machine_id": "SMT-L01-MNT01",
+            "nozzle_model": "CN065",
+            "feeder_slot": "FDR-02",
+            "head_seq": 2,
+            "status": "ACTIVE",
+        },
+        {
+            "head_id": "MNT01-NOZ03",
+            "machine_id": "SMT-L01-MNT01",
+            "nozzle_model": "CN040",
+            "feeder_slot": "FDR-03",
+            "head_seq": 3,
+            "status": "ACTIVE",
+        },
+        {
+            "head_id": "MNT01-NOZ04",
+            "machine_id": "SMT-L01-MNT01",
+            "nozzle_model": "CN040",
+            "feeder_slot": "FDR-04",
+            "head_seq": 4,
+            "status": "ACTIVE",
+        },
     ]
 
     # ------------------------------------------------------------------
@@ -687,4 +758,316 @@ def generate_smartphone_factory_data(seed: int = 20261128) -> SyntheticDataset:
         ]
     )
 
+    # ------------------------------------------------------------------
+    # 9. v2.0 10k-Scale Unit/SN Temporal Station Events (3 Confounding Cases)
+    #    Uses an isolated RNG so existing Phase 1/2 daily metrics stay 100% identical.
+    # ------------------------------------------------------------------
+    _populate_unit_sn_events(ds, seed=seed + 2026)
+
     return ds
+
+
+def _populate_unit_sn_events(ds: SyntheticDataset, seed: int) -> None:
+    """Generate 10,400 deterministic UnitSN records & ~26,400 temporal station events.
+
+    Embeds three realistic smartphone manufacturing confounding failure cases
+    without any pre-baked answer edge:
+      - Case 1 (Material Killer): LOT-PM8550-2611B causes ~14.8% PMIC_OVERCURRENT /
+        PMIC_SOLDER_DEFECT evenly across all fixtures, cavities, and nozzles
+        (2026-11-24 NIGHT WO-105, 2026-11-25 DAY WO-106, 2026-11-26 DAY WO-108).
+      - Case 2 (Fixture False-Kill Trap): FIX-FCT01-S3 worn pogo-pins cause ~32%
+        false FCT_OVERCURRENT on 2026-11-27 DAY (WO-107/108), while the exact same
+        material lots pass at ~99.1% across the other 7 FCT fixture slots.
+      - Case 3 (SPC Drift + Panel Cavity #2 Killer): On 2026-11-23 DAY (WO-103),
+        SMT-L01-RF01 Zone 4 drifts upward toward redline, driving ~14.5%
+        BGA_COLD_SOLDER specifically on 4-up panel edge CAVITY-2.
+    """
+    urng = random.Random(seed)
+    nozzles = ["MNT01-NOZ01", "MNT01-NOZ02", "MNT01-NOZ03", "MNT01-NOZ04"]
+    feeders = {"MNT01-NOZ01": "FDR-01", "MNT01-NOZ02": "FDR-02", "MNT01-NOZ03": "FDR-03", "MNT01-NOZ04": "FDR-04"}
+    fct_fixtures = [f"FIX-FCT01-S{i}" for i in range(1, 9)]
+    aoi_carriers = ["FIX-AOI01-C1", "FIX-AOI01-C2"]
+
+    sn_seq = 0
+    evt_seq = 0
+
+    def _emit_cohort(
+        *,
+        cohort_tag: str,
+        prod_date: str,
+        shift: str,
+        work_order_id: str,
+        raw_part_code: str,
+        line_id: str,
+        count: int,
+        lot_weights: list[tuple[str, float]],
+        include_fatp: bool,
+        case_mode: str,
+    ) -> None:
+        nonlocal sn_seq, evt_seq
+        base_hour = 8 if shift == "DAY" else 20
+        base_dt = datetime.fromisoformat(f"{prod_date}T{base_hour:02d}:00:00")
+        date_compact = prod_date.replace("-", "")[2:]
+
+        lots = [lw[0] for lw in lot_weights]
+        weights = [lw[1] for lw in lot_weights]
+
+        for idx in range(count):
+            sn_seq += 1
+            unit_sn = f"SN-{date_compact}-{sn_seq:05d}"
+            panel_idx = idx // 4
+            panel_id = f"PNL-{date_compact}-{cohort_tag}-{panel_idx:04d}"
+            cavity = (idx % 4) + 1
+            # Assign nozzle, AOI carrier, and post-depanel FCT fixture independently
+            # to avoid artificial modulo collinearity across 4M1E dimensions!
+            nozzle_id = urng.choice(nozzles)
+            feeder_slot = feeders[nozzle_id]
+            pmic_lot_id = urng.choices(lots, weights=weights, k=1)[0]
+            aoi_carrier = urng.choice(aoi_carriers)
+            fct_fixture = urng.choice(fct_fixtures)
+
+            # Spread timestamps across the 11-hour shift
+            t_mnt = base_dt + timedelta(seconds=int(idx * (36000 / max(count, 1))))
+            t_rf = t_mnt + timedelta(minutes=6)
+            t_aoi = t_rf + timedelta(minutes=5)
+            t_fct = t_aoi + timedelta(minutes=45)
+
+            # --- Stage 1: SMT Mounter ---
+            evt_seq += 1
+            ds.raw_unit_process_events.append(
+                {
+                    "event_id": f"UE-{evt_seq:06d}",
+                    "unit_sn": unit_sn,
+                    "work_order_id": work_order_id,
+                    "raw_product_code": raw_part_code,
+                    "line_id": "SMT-L01",
+                    "machine_id": "SMT-L01-MNT01",
+                    "station_type": "MOUNTER",
+                    "prod_date": prod_date,
+                    "shift": shift,
+                    "event_time": t_mnt.isoformat(),
+                    "panel_id": panel_id,
+                    "panel_cavity": cavity,
+                    "pmic_lot_id": pmic_lot_id,
+                    "nozzle_id": nozzle_id,
+                    "feeder_slot": feeder_slot,
+                    "fixture_id": None,
+                    "measured_param": "vacuum_kpa",
+                    "measured_value": round(urng.uniform(-76.0, -68.0), 2),
+                    "test_result": "PASS",
+                    "defect_code": None,
+                }
+            )
+
+            # --- Stage 2: SMT Reflow + AOI Inspection ---
+            # Case 3 simulates gradual Zone 4 drift (246C -> 252.6C) causing Cavity #2 cold solder
+            if case_mode == "case3_cavity_drift":
+                progress = idx / max(count - 1, 1)
+                rf_temp = round(246.0 + 6.4 * progress + urng.uniform(-0.6, 0.6), 2)
+                aoi_fail_prob = 0.145 if cavity == 2 else 0.009
+                aoi_defect = "BGA_COLD_SOLDER"
+            elif case_mode == "case1_bad_lot_smt":
+                rf_temp = round(urng.uniform(243.5, 247.5), 2)
+                aoi_fail_prob = 0.148 if pmic_lot_id == "LOT-PM8550-2611B" else 0.008
+                aoi_defect = "PMIC_SOLDER_DEFECT"
+            else:
+                rf_temp = round(urng.uniform(243.5, 247.5), 2)
+                aoi_fail_prob = 0.007
+                aoi_defect = "AOI_MINOR_SHIFT"
+
+            aoi_failed = urng.random() < aoi_fail_prob
+            evt_seq += 1
+            ds.raw_unit_process_events.append(
+                {
+                    "event_id": f"UE-{evt_seq:06d}",
+                    "unit_sn": unit_sn,
+                    "work_order_id": work_order_id,
+                    "raw_product_code": raw_part_code,
+                    "line_id": "SMT-L01",
+                    "machine_id": "SMT-L01-AOI01",
+                    "station_type": "AOI",
+                    "prod_date": prod_date,
+                    "shift": shift,
+                    "event_time": t_aoi.isoformat(),
+                    "panel_id": panel_id,
+                    "panel_cavity": cavity,
+                    "pmic_lot_id": pmic_lot_id,
+                    "nozzle_id": nozzle_id,
+                    "feeder_slot": feeder_slot,
+                    "fixture_id": aoi_carrier,
+                    "measured_param": "reflow_zone4_temp_c",
+                    "measured_value": rf_temp,
+                    "test_result": "FAIL" if aoi_failed else "PASS",
+                    "defect_code": aoi_defect if aoi_failed else None,
+                }
+            )
+
+            final_stage = "SMT_AOI"
+            final_status = "FAIL" if aoi_failed else "PASS"
+
+            # --- Stage 3: FATP FCT Functional Test (for FATP orders or downstream assemblies) ---
+            if include_fatp and not aoi_failed:
+                if case_mode == "case1_bad_lot_fatp":
+                    fct_fail_prob = 0.150 if pmic_lot_id == "LOT-PM8550-2611B" else 0.008
+                elif case_mode == "case2_fixture_killer":
+                    # FIX-FCT01-S3 worn probe pins cause 32% false-fail regardless of material lot!
+                    fct_fail_prob = 0.320 if fct_fixture == "FIX-FCT01-S3" else 0.009
+                else:
+                    fct_fail_prob = 0.008
+
+                fct_failed = urng.random() < fct_fail_prob
+                if fct_failed:
+                    current_ma = round(
+                        urng.uniform(890.0, 1180.0)
+                        if case_mode == "case1_bad_lot_fatp"
+                        else urng.uniform(865.0, 995.0),
+                        1,
+                    )
+                else:
+                    current_ma = round(urng.uniform(410.0, 560.0), 1)
+
+                evt_seq += 1
+                ds.raw_unit_process_events.append(
+                    {
+                        "event_id": f"UE-{evt_seq:06d}",
+                        "unit_sn": unit_sn,
+                        "work_order_id": work_order_id,
+                        "raw_product_code": raw_part_code,
+                        "line_id": "FATP-L01",
+                        "machine_id": "FATP-L01-FCT01",
+                        "station_type": "FCT",
+                        "prod_date": prod_date,
+                        "shift": shift,
+                        "event_time": t_fct.isoformat(),
+                        "panel_id": panel_id,
+                        "panel_cavity": cavity,
+                        "pmic_lot_id": pmic_lot_id,
+                        "nozzle_id": nozzle_id,
+                        "feeder_slot": feeder_slot,
+                        "fixture_id": fct_fixture,
+                        "measured_param": "fct_boot_current_ma",
+                        "measured_value": current_ma,
+                        "test_result": "FAIL" if fct_failed else "PASS",
+                        "defect_code": "FCT_OVERCURRENT" if fct_failed else None,
+                    }
+                )
+                final_stage = "FATP_FCT" if fct_failed else "OQC_PACK"
+                final_status = "FAIL" if fct_failed else "PASS"
+
+            ds.raw_unit_sns.append(
+                {
+                    "unit_sn": unit_sn,
+                    "work_order_id": work_order_id,
+                    "raw_product_code": raw_part_code,
+                    "line_id": line_id,
+                    "panel_id": panel_id,
+                    "panel_cavity": cavity,
+                    "pmic_lot_id": pmic_lot_id,
+                    "current_stage": final_stage,
+                    "quality_status": final_status,
+                }
+            )
+
+    # Cohort 0: Healthy baseline (4,800 units across WO-101, WO-102, WO-104)
+    _emit_cohort(
+        cohort_tag="B1",
+        prod_date="2026-11-16",
+        shift="DAY",
+        work_order_id="WO-202611-101",
+        raw_part_code="MB-PRO-V2",
+        line_id="SMT-L01",
+        count=1600,
+        lot_weights=[("LOT-PM8550-2611A", 1.0)],
+        include_fatp=False,
+        case_mode="healthy",
+    )
+    _emit_cohort(
+        cohort_tag="B2",
+        prod_date="2026-11-20",
+        shift="DAY",
+        work_order_id="WO-202611-102",
+        raw_part_code="MB-STD-V2",
+        line_id="SMT-L01",
+        count=1600,
+        lot_weights=[("LOT-PM8550-2611A", 1.0)],
+        include_fatp=False,
+        case_mode="healthy",
+    )
+    _emit_cohort(
+        cohort_tag="B3",
+        prod_date="2026-11-22",
+        shift="DAY",
+        work_order_id="WO-202611-104",
+        raw_part_code="FG-NX16P",
+        line_id="FATP-L01",
+        count=1600,
+        lot_weights=[("LOT-PM8550-2611A", 1.0)],
+        include_fatp=True,
+        case_mode="healthy",
+    )
+
+    # Case 3: SPC Drift + Panel Cavity #2 Killer (1,600 units on 2026-11-23 DAY)
+    _emit_cohort(
+        cohort_tag="C3",
+        prod_date="2026-11-23",
+        shift="DAY",
+        work_order_id="WO-202611-103",
+        raw_part_code="MES-PCBA-16P",
+        line_id="SMT-L01",
+        count=1600,
+        lot_weights=[("LOT-PM8550-2611A", 1.0)],
+        include_fatp=False,
+        case_mode="case3_cavity_drift",
+    )
+
+    # Case 1: True Material Killer — mixed control LOT-A (40%) vs defective LOT-B (60%)
+    _emit_cohort(
+        cohort_tag="C1S1",
+        prod_date="2026-11-24",
+        shift="NIGHT",
+        work_order_id="WO-202611-105",
+        raw_part_code="MB-PRO-V2",
+        line_id="SMT-L01",
+        count=1000,
+        lot_weights=[("LOT-PM8550-2611A", 0.40), ("LOT-PM8550-2611B", 0.60)],
+        include_fatp=False,
+        case_mode="case1_bad_lot_smt",
+    )
+    _emit_cohort(
+        cohort_tag="C1S2",
+        prod_date="2026-11-25",
+        shift="DAY",
+        work_order_id="WO-202611-106",
+        raw_part_code="PCBA-NOVAX-STD",
+        line_id="SMT-L01",
+        count=400,
+        lot_weights=[("LOT-PM8550-2611A", 0.35), ("LOT-PM8550-2611B", 0.65)],
+        include_fatp=False,
+        case_mode="case1_bad_lot_smt",
+    )
+    _emit_cohort(
+        cohort_tag="C1F",
+        prod_date="2026-11-26",
+        shift="DAY",
+        work_order_id="WO-202611-108",
+        raw_part_code="FG-NX16P",
+        line_id="FATP-L01",
+        count=1000,
+        lot_weights=[("LOT-PM8550-2611A", 0.40), ("LOT-PM8550-2611B", 0.60)],
+        include_fatp=True,
+        case_mode="case1_bad_lot_fatp",
+    )
+
+    # Case 2: Measurement / Fixture False-Kill Trap (1,600 units on 2026-11-27 DAY)
+    _emit_cohort(
+        cohort_tag="C2F",
+        prod_date="2026-11-27",
+        shift="DAY",
+        work_order_id="WO-202611-107",
+        raw_part_code="FG-NX16S",
+        line_id="FATP-L01",
+        count=1600,
+        lot_weights=[("LOT-PM8550-2611A", 0.55), ("LOT-PM8550ALT-2611A", 0.45)],
+        include_fatp=True,
+        case_mode="case2_fixture_killer",
+    )

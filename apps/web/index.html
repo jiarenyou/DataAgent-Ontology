@@ -7,20 +7,40 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=2.0.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=2.0.1" />
 </head>
 <body>
-  <!-- Top Engineering Header (48px · 3-Section Dual Workspace Nav) -->
+  <!-- Top Engineering Header (48px · 3-Workspace Nav) -->
   <header class="topbar">
-    <div class="brand">
+    <a href="/intro" class="brand brand-link" title="查看 DataAgent-Ontology v2.0 产品介绍与架构全景">
       <span class="brand-mark">DO</span>
       <div class="brand-text">
-        <div class="brand-title">DataAgent-Ontology <span class="ver-pill">v1.0</span></div>
-        <div class="brand-sub">智能手机制造（SMT + FATP）数据与业务本体控制台</div>
+        <div class="brand-title">
+          <span>DataAgent-Ontology</span>
+          <span class="ver-pill">v2.0</span>
+          <span class="brand-intro-hint" aria-hidden="true">产品介绍 ↗</span>
+        </div>
+        <div class="brand-sub">智能手机制造（SMT + FATP）动态本体 · 因果归因 · 决策仿真控制台</div>
       </div>
-    </div>
+    </a>
 
     <nav class="primary-nav" role="tablist" aria-label="主工作空间切换">
+      <button
+        id="nav-ws-warroom"
+        type="button"
+        class="primary-nav-btn"
+        role="tab"
+        aria-selected="false"
+        data-workspace="warroom"
+      >
+        <svg class="nav-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+          <path d="M2 17l10 5 10-5"></path>
+          <path d="M2 12l10 5 10-5"></path>
+        </svg>
+        <span>战情指挥舱</span>
+        <span id="tab-warroom-badge" class="count-pill" style="display:none;">0</span>
+      </button>
       <button
         id="nav-ws-runtime"
         type="button"
@@ -147,10 +167,10 @@
 
           <!-- Preset Smartphone Manufacturing Scenarios -->
           <div class="preset-bar">
-            <button type="button" class="preset-chip" data-q="请查询 SMT-L01 产线在统计周期内的正式一次良率（FPY）和 OEE 分别是多少？">查 SMT 正式良率与 OEE（口径坑）</button>
+            <button type="button" class="preset-chip" data-q="工单 WO-202611-107 在 2026-11-27 白班出现 FCT 过流不良，请用 4M1E 统计学归因判断是来料批次问题还是测试治具槽位误杀？并运行 What-If 沙盘对比最优围堵方案。">v2.0 治具防误杀：4M1E + What-If</button>
+            <button type="button" class="preset-chip" data-q="请计算全厂端到端滚动直通率（RTY），并对 FATP-L01 2026-11-26 一次良率做 7 天基线环比 Z-Score 检验。">v2.0 衍生指标 RTY + 基线 Z-Score</button>
+            <button type="button" class="preset-chip" data-q="请通过 OSDK 查询探针累计次数超过 80000 次的高风险测试治具槽位（FixtureSlot），并沿 MOUNTED_ON 和 HAS_MACHINE 定位所属产线。">v2.0 OSDK 动态查询 + 多跳遍历</button>
             <button type="button" class="preset-chip" data-q="如果车间老编码 MES-PM8550-V1 芯片断供，会波及哪些正在进行中的量产工单？有没有获批二供替代料和可用批次？">老编码断供 3 级 BOM + 二供</button>
-            <button type="button" class="preset-chip" data-q="FATP-L01 产线 2026-11-26 白班一次良率是多少？结合 FCT 排查 SOP 说明电流阈值，并核查 WO-202611-108 关联的异常来料批次。">跨模态：FCT 良率 + SOP + 批次</button>
-            <button type="button" class="preset-chip" data-q="请核查回流焊 SMT-L01-RF01 的 ALM-TEMP-05 报警与维修 SOP，帮我起草一份 P0 维修派工单提案。">起草受控 Action 维修派工单</button>
           </div>
 
           <div id="chat-messages" class="chat-messages">
@@ -238,6 +258,7 @@
             </div>
             <div class="preset-bar stream-sim-bar">
               <button type="button" class="btn-small btn-stream-sim" data-fault="none">发送正常产线心跳</button>
+              <button type="button" class="btn-small btn-stream-sim" data-fault="reflow_spc_drift">注入回流焊 SPC 软漂移 (CPK&lt;1.2)</button>
               <button type="button" class="btn-reject btn-stream-sim" data-fault="reflow_overtemp">注入回流焊超温 (&gt;253°C)</button>
               <button type="button" class="btn-reject btn-stream-sim" data-fault="mounter_vacuum">注入贴片机负压异常 (&gt;-50kPa)</button>
               <button type="button" class="btn-reject btn-stream-sim" data-fault="fct_overcurrent">注入 FCT 过流 (&gt;850mA)</button>
@@ -291,6 +312,79 @@
           </div>
         </div>
       </section>
+    </div>
+
+    <!-- ============================================================
+         WORKSPACE 3: War-Room Proactive Decision Cockpit (v2.0)
+         ============================================================ -->
+    <div id="workspace-warroom" class="workspace-view workspace-warroom" data-workspace-view="warroom">
+      <div class="wr-shell">
+        <!-- Left Rail: Data Quality Gate + Preset Triggers + Case Feed -->
+        <aside class="wr-rail">
+          <div class="wr-rail-section">
+            <div class="wr-rail-head">
+              <span class="pane-title">数据质量契约门禁</span>
+              <button id="btn-wr-dq-refresh" type="button" class="btn-small">核验</button>
+            </div>
+            <div id="wr-dq-box" class="wr-dq-box">正在核验 Gold/Silver 契约...</div>
+          </div>
+
+          <div class="wr-rail-section">
+            <div class="wr-rail-head">
+              <span class="pane-title">一键演练战情触发器</span>
+            </div>
+            <label class="wr-draft-toggle">
+              <input id="wr-auto-draft" type="checkbox" checked />
+              <span>自动起草受控 HITL Action 提案</span>
+            </label>
+            <div id="wr-preset-list" class="wr-preset-list">
+              <button type="button" class="wr-preset-btn" data-wr-preset="case1_material_killer">
+                <span class="wr-preset-tag tag-crimson">Case 1 · 来料杀手</span>
+                <span class="wr-preset-name">WO-108 FCT 过流 · LOT-PM8550-2611B</span>
+              </button>
+              <button type="button" class="wr-preset-btn" data-wr-preset="case2_fixture_false_kill">
+                <span class="wr-preset-tag tag-amber">Case 2 · 治具防误杀</span>
+                <span class="wr-preset-name">WO-107 FCT 过流 · FIX-FCT01-S3 探针磨损</span>
+              </button>
+              <button type="button" class="wr-preset-btn" data-wr-preset="case3_spc_cavity_drift">
+                <span class="wr-preset-tag tag-teal">Case 3 · SPC 软漂移</span>
+                <span class="wr-preset-name">SMT-L01-RF01 Nelson 漂移 + CAVITY-2 虚焊</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="wr-rail-section wr-cases-section">
+            <div class="wr-rail-head">
+              <span class="pane-title">战情案卷队列</span>
+              <button id="btn-wr-reload-cases" type="button" class="btn-small">刷新</button>
+            </div>
+            <div id="wr-case-list" class="wr-case-list">
+              <div class="studio-empty-hint">点击上方演练场景，自动运行 6 阶段确定性战情归因流水线。</div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Center Stage: Stage Trace + 4M1E Chart + What-If Matrix + Verified 8D -->
+        <section class="wr-main">
+          <div id="wr-main-content" class="wr-main-scroll">
+            <div class="wr-empty-stage">
+              <div class="wr-empty-title">智能手机制造主动战情指挥舱（v2.0）</div>
+              <p class="muted">从左侧触发任一真实混淆场景（真来料杀手 / 治具误杀陷阱 / SPC 软漂移），或选择已有案卷，系统将自动完成：Data Quality 契约体检 → 万级 SN 4M1E 精确 Fisher 归因 → 三路 GraphRAG 证据召回 → What-If 三方案成本/交期沙盘推演 → Fact Verifier 零幻觉核验。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right Dock: Inline HITL Action Approval & Rollback -->
+        <aside class="wr-actions-dock">
+          <div class="wr-rail-head">
+            <span class="pane-title">关联受控围堵提案（HITL）</span>
+            <span id="wr-action-dock-count" class="count-pill">0</span>
+          </div>
+          <div id="wr-action-dock-list" class="wr-action-dock-scroll">
+            <div class="studio-empty-hint">当前案卷起草的受控写回提案（批次隔离 / SN 精准 Hold / 治具下线 / ECN 二供切料 / 维修派工）将显示在此，支持人工审批与一键补偿回滚。</div>
+          </div>
+        </aside>
+      </div>
     </div>
 
     <!-- ============================================================
@@ -435,6 +529,9 @@
               <button type="button" class="studio-subtab" data-studio-view="validate">
                 校验认证 <span id="studio-val-dot" class="studio-val-dot"></span>
               </button>
+              <button type="button" class="studio-subtab" data-studio-view="evolution">
+                函数/纠偏 <span id="studio-fb-count" class="count-pill">0</span>
+              </button>
               <button
                 id="btn-studio-collapse-right-head"
                 type="button"
@@ -447,6 +544,7 @@
             <div id="studio-view-inspector" class="studio-subpanel active"></div>
             <div id="studio-view-drafts" class="studio-subpanel"></div>
             <div id="studio-view-validate" class="studio-subpanel"></div>
+            <div id="studio-view-evolution" class="studio-subpanel"></div>
           </aside>
         </div>
 
@@ -458,6 +556,7 @@
   </main>
 
   <div id="toast" class="toast" aria-live="polite"></div>
-  <script src="/static/app.js?v=2.0.0"></script>
+  <script src="/static/app.js?v=2.0.1"></script>
+  <script src="/static/warroom.js?v=2.0.1"></script>
 </body>
 </html>

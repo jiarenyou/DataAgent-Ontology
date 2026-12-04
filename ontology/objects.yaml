@@ -1,6 +1,6 @@
-version: "1.1"
+version: "2.0"
 domain: "smartphone_manufacturing"
-description: "智能手机制造核心业务本体对象定义（SMT/FATP 产线 + 3级BOM + 批次追溯 + 全类型工业知识文档 + 动力学运维工单）"
+description: "智能手机制造核心业务本体对象定义（SMT/FATP 产线 + 3级BOM + 批次追溯 + 单机SN/治具/吸嘴4M1E细粒度 + 全类型工业知识文档 + 动力学运维工单）"
 
 objects:
   - name: ProductionLine
@@ -244,3 +244,98 @@ objects:
       - name: approved_by
         type: string
         description: "审批放行的工程师"
+
+  - name: FixtureSlot
+    display_name: "测试治具槽位"
+    primary_key: fixture_id
+    gold_table: "gold.dim_fixture_slot"
+    neo4j_label: "FixtureSlot"
+    description: "FATP 整机功能测试台或 AOI 工位上的独立测试治具槽位（如 8 槽 FCT 治具中的单槽探针位），用于 4M1E 测量系统归因，防止将治具磨损误判为来料批次异常。"
+    properties:
+      - name: fixture_id
+        type: string
+        description: "治具槽位唯一编码，例如 FIX-FCT01-S3"
+      - name: fixture_name
+        type: string
+        description: "治具槽位名称"
+      - name: machine_id
+        type: string
+        description: "所属测试设备 ID，例如 FATP-L01-FCT01"
+      - name: slot_no
+        type: integer
+        description: "治具槽位编号（1-8）"
+      - name: fixture_type
+        type: string
+        enum: ["FCT_BED", "AOI_CARRIER"]
+        description: "治具类型"
+      - name: probe_cycle_count
+        type: integer
+        description: "测试探针累计插拔次数（超过 80000 次进入高磨损风险区）"
+      - name: status
+        type: string
+        enum: ["ACTIVE", "LOCKED", "MAINTENANCE"]
+        description: "治具当前状态"
+
+  - name: PlacementHead
+    display_name: "贴片吸嘴与供料头"
+    primary_key: head_id
+    gold_table: "gold.dim_placement_head"
+    neo4j_label: "PlacementHead"
+    description: "SMT 高速贴片机上的贴片头吸嘴与对应供料器站位，用于定位贴片飞料、偏位等单头设备故障。"
+    properties:
+      - name: head_id
+        type: string
+        description: "贴片吸嘴头唯一编码，例如 MNT01-NOZ03"
+      - name: machine_id
+        type: string
+        description: "所属贴片机 ID，例如 SMT-L01-MNT01"
+      - name: nozzle_model
+        type: string
+        description: "吸嘴型号，例如 CN040 / CN065"
+      - name: feeder_slot
+        type: string
+        description: "绑定供料器站位，例如 FDR-01 / FDR-02"
+      - name: head_seq
+        type: integer
+        description: "贴片头序号（1-4）"
+      - name: status
+        type: string
+        enum: ["ACTIVE", "MAINTENANCE"]
+        description: "吸嘴头当前运行状态"
+
+  - name: UnitSN
+    display_name: "单板与整机序列号"
+    primary_key: unit_sn
+    gold_table: "gold.dim_unit_sn"
+    neo4j_label: "UnitSN"
+    description: "单台手机或主板的唯一数字基因（SN/IMEI），贯穿 SMT 拼板穴位与 FATP 测试治具全生命周期，支持精确 SN 级 4M1E 统计归因与精准拦截（Hold）。"
+    properties:
+      - name: unit_sn
+        type: string
+        description: "单板/整机唯一序列号，例如 SN-261126-00421"
+      - name: work_order_id
+        type: string
+        description: "所属生产工单号"
+      - name: product_part_id
+        type: string
+        description: "成品或半成品黄金料号"
+      - name: line_id
+        type: string
+        description: "产线编码"
+      - name: panel_id
+        type: string
+        description: "SMT 四连拼板编号"
+      - name: panel_cavity
+        type: integer
+        description: "拼板穴位号（1-4）"
+      - name: pmic_lot_id
+        type: string
+        description: "该单机实际贴装消耗的 PMIC 来料批次号"
+      - name: current_stage
+        type: string
+        enum: ["SMT_AOI", "FATP_FCT", "OQC_PACK", "HOLD_QUARANTINE"]
+        description: "当前所处制造工序阶段"
+      - name: quality_status
+        type: string
+        enum: ["PASS", "FAIL", "HOLD", "REWORK", "SCRAP"]
+        description: "单机当前质量管控状态"
