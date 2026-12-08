@@ -109,6 +109,13 @@
           </div>
         </div>
       </div>
+      <a href="/guide" class="btn-ghost guide-nav-pill" title="打开完整使用指南、技术原理与二次开发手册">
+        <svg class="btn-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+          <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+        </svg>
+        <span>使用指南</span>
+      </a>
       <button id="btn-refresh-all" class="btn-ghost" title="刷新双库实时状态">
         <svg class="btn-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <polyline points="23 4 23 10 17 10"></polyline>
@@ -157,6 +164,7 @@
                 <svg class="btn-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="11 17 6 12 11 7"></polyline><polyline points="18 17 13 12 18 7"></polyline></svg>
                 <span>收起</span>
               </button>
+              <a href="/guide?doc=04-runtime-graphrag" class="ctx-guide-link" title="查看智能问答、OSDK 与 3-Way GraphRAG 原理">原理 ↗</a>
             </div>
             <div class="mode-switch" role="tablist">
               <button type="button" class="mode-btn active" data-mode="ontology">本体 + GraphRAG</button>
@@ -248,7 +256,10 @@
                 <h3>实时产线遥测流（Redpanda Kafka + Flink SQL 数字孪生）</h3>
                 <p id="stream-meta" class="muted">Topic: factory.telemetry → 1分钟窗口聚合 &amp; OEM红线告警 → factory.alerts + Neo4j实时状态</p>
               </div>
-              <a href="http://localhost:8081" target="_blank" class="btn-small" style="text-decoration:none;">Flink UI ↗</a>
+              <div class="section-head-actions">
+                <a href="/guide?doc=06-actions-streaming" class="btn-small ctx-guide-btn">SPC 原理与指南 ↗</a>
+                <a href="http://localhost:8081" target="_blank" class="btn-small" style="text-decoration:none;">Flink UI ↗</a>
+              </div>
             </div>
             <div id="stream-offline-banner" class="card-box stream-offline-banner" style="display:none;">
               <div class="action-head" style="margin-bottom:0;">
@@ -278,7 +289,10 @@
                 <h3>Palantir 风格两阶段受控写回队列</h3>
                 <p class="muted">Agent 仅能起草提案（PENDING_CONFIRMATION），经工程师点击审批后才执行 PostgreSQL 业务表 + Neo4j 本体节点原子双写。</p>
               </div>
-              <button id="btn-reload-actions" type="button" class="btn-small">刷新队列</button>
+              <div class="section-head-actions">
+                <a href="/guide?doc=06-actions-streaming" class="btn-small ctx-guide-btn">写回与回滚原理 ↗</a>
+                <button id="btn-reload-actions" type="button" class="btn-small">刷新队列</button>
+              </div>
             </div>
             <div id="actions-list" class="stack-list"></div>
           </div>
@@ -292,6 +306,7 @@
                 <h3>Phase 2 (v0.2) 三方量化评测对比</h3>
                 <p id="eval-meta" class="muted">加载评测数据中...</p>
               </div>
+              <a href="/guide?doc=07-customization-edd" class="btn-small ctx-guide-btn">EDD 评测指南 ↗</a>
             </div>
             <div id="eval-bars" class="eval-bars"></div>
             <div id="eval-table-wrap" class="table-wrap"></div>
@@ -332,6 +347,7 @@
           <div class="wr-rail-section">
             <div class="wr-rail-head">
               <span class="pane-title">一键演练战情触发器</span>
+              <a href="/guide?doc=03-warroom" class="ctx-guide-link" title="查看战情 6 阶段状态机与 4M1E 归因原理">战情指南 ↗</a>
             </div>
             <label class="wr-draft-toggle">
               <input id="wr-auto-draft" type="checkbox" checked />
@@ -411,6 +427,7 @@
             <span class="toolbar-sep" aria-hidden="true"></span>
             <button id="btn-studio-toggle-left" type="button" class="btn-small active" title="一键折叠/展开左侧 PG 数仓抽屉">数仓表</button>
             <button id="btn-studio-toggle-right" type="button" class="btn-small active" title="一键折叠/展开右侧检查器面板">检查器</button>
+            <a href="/guide?doc=05-ontology-studio" class="btn-small ctx-guide-btn" title="查看本体建模工坊操作与 Polyglot 同步原理">建模指南 ↗</a>
           </div>
         </div>
 

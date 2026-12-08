@@ -72,9 +72,9 @@
 
       if (dqRes.status === "fulfilled" && dqRes.value.ok) {
         const dq = await dqRes.value.json();
-        const passed = dq.passed_rules ?? dq.passed ?? 9;
-        const total = dq.total_rules ?? dq.total ?? 9;
-        const status = dq.status || (passed === total ? "PASS" : "WARN");
+        const passed = dq.passed_checks ?? dq.passed_rules ?? dq.passed ?? 9;
+        const total = dq.total_checks ?? dq.total_rules ?? dq.total ?? 9;
+        const status = dq.overall_status || dq.status || (passed === total ? "PASS" : "WARN");
         if (kpiDq) kpiDq.textContent = `${passed}/${total} ${status}`;
       }
     } catch {

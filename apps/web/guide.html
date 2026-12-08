@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>使用指南 · DataAgent-Ontology v2.0</title>
+  <meta name="description" content="DataAgent-Ontology v2.0 完整使用说明、技术架构落点、开源选型原理与二次开发调整指南。" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/guide.css?v=2.0.1" />
+</head>
+<body>
+  <!-- Sticky Minimal Topbar -->
+  <header class="guide-topbar">
+    <div class="guide-topbar-inner">
+      <div class="guide-topbar-left">
+        <button id="btn-mobile-nav" type="button" class="mobile-nav-btn" aria-label="展开目录" aria-expanded="false">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="3" y1="6" x2="21" y2="6"></line>
+            <line x1="3" y1="12" x2="21" y2="12"></line>
+            <line x1="3" y1="18" x2="21" y2="18"></line>
+          </svg>
+        </button>
+
+        <a href="/intro" class="guide-brand" title="返回产品介绍页">
+          <span class="guide-brand-mark">DO</span>
+          <span class="guide-brand-name">DataAgent-Ontology</span>
+          <span class="ver-pill">v2.0</span>
+        </a>
+        <span class="crumb-sep" aria-hidden="true">/</span>
+        <a href="/guide" class="guide-brand-section">使用指南与技术原理</a>
+      </div>
+
+      <div class="guide-topbar-actions">
+        <a class="gbtn gbtn-ghost" href="/intro">产品介绍</a>
+        <a class="gbtn gbtn-secondary" href="/?ws=studio">本体建模工坊</a>
+        <a class="gbtn gbtn-primary" href="/?ws=warroom">进入控制台 →</a>
+      </div>
+    </div>
+  </header>
+
+  <!-- 3-Column Documentation Shell -->
+  <div class="guide-layout">
+    <!-- Left Sidebar: Chapter Navigation Tree -->
+    <aside id="guide-sidebar" class="guide-sidebar" aria-label="指南章节目录">
+      <div class="sidebar-scroll">
+        <div id="guide-nav-tree" class="nav-tree">
+          <div class="loading-hint">正在加载文档目录...</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Center Reading Canvas -->
+    <main class="guide-main">
+      <div class="guide-article-wrap">
+        <div class="article-meta-bar">
+          <span id="doc-group-badge" class="meta-group">起步与全景</span>
+          <span id="doc-source-path" class="meta-source">docs/guide/01-quickstart.md</span>
+        </div>
+
+        <article id="guide-content" class="markdown-body">
+          <div class="loading-hint">正在加载使用指南正文...</div>
+        </article>
+
+        <nav id="doc-pager" class="doc-pager" aria-label="上一篇与下一篇导航"></nav>
+      </div>
+    </main>
+
+    <!-- Right Rail: On-this-page TOC + Context Workbench Action Card -->
+    <aside class="guide-rail" aria-label="本页目录与实操入口">
+      <div class="rail-sticky">
+        <div class="rail-action-card">
+          <div class="rail-action-kicker">边看边练 · WORKBENCH</div>
+          <div id="rail-action-summary" class="rail-action-summary">
+            打开对应工作台亲手操作一遍，理解更快。
+          </div>
+          <a id="rail-action-btn" class="gbtn gbtn-primary rail-action-btn" href="/?ws=warroom">
+            打开战情指挥舱 →
+          </a>
+        </div>
+
+        <div class="rail-toc-box">
+          <div class="rail-toc-title">本页目录</div>
+          <nav id="guide-toc" class="rail-toc-list"></nav>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <div id="guide-backdrop" class="guide-backdrop" hidden></div>
+  <div id="guide-toast" class="guide-toast" role="status" aria-live="polite"></div>
+
+  <script src="/static/guide.js?v=2.0.1"></script>
+</body>
+</html>

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import psycopg
+import yaml
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
@@ -38,8 +39,75 @@ from dataagent_ontology.studio_service import (
 )
 
 WEB_DIR = PROJECT_ROOT / "apps" / "web"
+GUIDE_DOCS_DIR = PROJECT_ROOT / "docs" / "guide"
 EVAL_RESULTS_DIR = PROJECT_ROOT / "evals" / "results"
 _PROPOSAL_ID_RE = re.compile(r"\bACT-(?:MT|LQ)-[A-Z0-9]{8}\b")
+_GUIDE_SLUG_RE = re.compile(r"^[a-z0-9-]+$")
+_FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.DOTALL)
+
+
+def _slugify_heading(text: str, idx: int) -> str:
+    clean = re.sub(r"[`*_~]", "", text).strip().lower()
+    slug = re.sub(r"[^\w\u4e00-\u9fff-]+", "-", clean).strip("-")
+    return slug or f"sec-{idx}"
+
+
+def _parse_guide_markdown(path: Path) -> dict[str, Any]:
+    raw = path.read_text(encoding="utf-8")
+    meta: dict[str, Any] = {}
+    body = raw
+    m = _FRONTMATTER_RE.match(raw)
+    if m:
+        parsed = yaml.safe_load(m.group(1))
+        if isinstance(parsed, dict):
+            meta = parsed
+        body = raw[m.end() :]
+
+    slug = str(meta.get("slug") or path.stem)
+    toc: list[dict[str, Any]] = []
+    in_fence = False
+    seen_ids: dict[str, int] = {}
+    for line in body.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        hm = re.match(r"^(#{2,3})\s+(.+?)\s*$", stripped)
+        if hm:
+            level = len(hm.group(1))
+            title_text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", hm.group(2)).strip()
+            base_id = _slugify_heading(title_text, len(toc) + 1)
+            cnt = seen_ids.get(base_id, 0)
+            seen_ids[base_id] = cnt + 1
+            anchor_id = base_id if cnt == 0 else f"{base_id}-{cnt + 1}"
+            toc.append({"level": level, "title": title_text, "id": anchor_id})
+
+    return {
+        "slug": slug,
+        "order": int(meta.get("order", 99)),
+        "group": str(meta.get("group") or "使用指南"),
+        "title": str(meta.get("title") or path.stem),
+        "summary": str(meta.get("summary") or ""),
+        "primary_action_label": str(meta.get("primary_action_label") or "进入工作台"),
+        "primary_action_href": str(meta.get("primary_action_href") or "/?ws=warroom"),
+        "source_path": f"docs/guide/{path.name}",
+        "toc": toc,
+        "markdown": body.strip(),
+    }
+
+
+def _load_all_guide_docs() -> list[dict[str, Any]]:
+    if not GUIDE_DOCS_DIR.exists():
+        return []
+    docs = [
+        _parse_guide_markdown(p)
+        for p in sorted(GUIDE_DOCS_DIR.glob("*.md"))
+        if not p.name.startswith(".")
+    ]
+    docs.sort(key=lambda d: (d["order"], d["slug"]))
+    return docs
 
 _FAVICON_SVG = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
@@ -209,7 +277,7 @@ def create_app(
     @app.middleware("http")
     async def disable_static_cache(request, call_next):
         response = await call_next(request)
-        if request.url.path in ("/", "/intro") or request.url.path.startswith("/static/"):
+        if request.url.path in ("/", "/intro", "/guide") or request.url.path.startswith("/static/"):
             response.headers["Cache-Control"] = "no-store, must-revalidate"
         return response
 
@@ -229,6 +297,51 @@ def create_app(
         if not intro_path.exists():
             raise HTTPException(status_code=404, detail="Product intro page not found.")
         return FileResponse(intro_path)
+
+    @app.get("/guide", include_in_schema=False)
+    def serve_guide() -> FileResponse:
+        guide_path: Path = WEB_DIR / "guide.html"
+        if not guide_path.exists():
+            raise HTTPException(status_code=404, detail="User guide page not found.")
+        return FileResponse(guide_path)
+
+    @app.get("/api/guide/docs")
+    def list_guide_docs() -> dict[str, Any]:
+        docs = _load_all_guide_docs()
+        items = [
+            {
+                "slug": d["slug"],
+                "order": d["order"],
+                "group": d["group"],
+                "title": d["title"],
+                "summary": d["summary"],
+                "primary_action_label": d["primary_action_label"],
+                "primary_action_href": d["primary_action_href"],
+                "source_path": d["source_path"],
+            }
+            for d in docs
+        ]
+        return {"count": len(items), "docs": items}
+
+    @app.get("/api/guide/docs/{slug}")
+    def get_guide_doc(slug: str) -> dict[str, Any]:
+        if not _GUIDE_SLUG_RE.match(slug):
+            raise HTTPException(status_code=400, detail="Invalid guide slug.")
+        docs = _load_all_guide_docs()
+        for idx, doc in enumerate(docs):
+            if doc["slug"] == slug:
+                prev_doc = (
+                    {"slug": docs[idx - 1]["slug"], "title": docs[idx - 1]["title"]}
+                    if idx > 0
+                    else None
+                )
+                next_doc = (
+                    {"slug": docs[idx + 1]["slug"], "title": docs[idx + 1]["title"]}
+                    if idx + 1 < len(docs)
+                    else None
+                )
+                return {**doc, "prev": prev_doc, "next": next_doc}
+        raise HTTPException(status_code=404, detail=f"Guide doc '{slug}' not found.")
 
     @app.get("/favicon.ico", include_in_schema=False)
     def serve_favicon() -> Response:
